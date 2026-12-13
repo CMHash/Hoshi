@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Hoshi</title>
+</head>
+<body>
+<div id="HoshiPage" data-role="page" class="page type-interior pluginConfigurationPage hoshiPage">
+<style>
+    .hoshi { --orange:#FF9C00; --gold:#FFCC66; --violet:#CC99CC; --peri:#9999FF; --ice:#99CCFF; --alert:#CC6666; --text:#FFCC99;
+             background:#000; color:var(--text); border-radius:18px; padding:14px 16px 20px; margin:12px auto; max-width:1100px;
+             font-family:"Antonio","Helvetica Neue",Arial,sans-serif; letter-spacing:.03em; box-sizing:border-box; }
+    .hoshi * { box-sizing:border-box; }
+    .hoshi .head { display:flex; gap:6px; align-items:stretch; margin-bottom:10px; }
+    .hoshi .elbow { width:72px; background:var(--orange); border-top-left-radius:42px; border-bottom-left-radius:10px; flex:none; }
+    .hoshi .title { flex:1; background:var(--violet); color:#000; font-weight:700; font-size:20px; display:flex; align-items:center; padding:0 16px; min-height:46px; text-transform:uppercase; }
+    .hoshi .stamp { background:var(--peri); color:#000; font-weight:700; padding:0 14px; display:flex; align-items:center; border-radius:0 23px 23px 0; font-size:14px; white-space:nowrap; }
+    .hoshi .panel { margin:16px 0; }
+    .hoshi .ph { display:flex; gap:6px; align-items:stretch; margin-bottom:10px; }
+    .hoshi .cap { background:var(--orange); color:#000; font-weight:700; border-radius:22px 0 0 22px; padding:5px 18px; text-transform:uppercase; font-size:14px; white-space:nowrap; }
+    .hoshi .bar { flex:1; background:var(--violet); min-height:26px; }
+    .hoshi .end { width:22px; background:var(--gold); border-radius:0 22px 22px 0; }
+    .hoshi .c-orange { background:var(--orange); } .hoshi .c-gold { background:var(--gold); } .hoshi .c-violet { background:var(--violet); }
+    .hoshi .c-periwinkle { background:var(--peri); } .hoshi .c-ice { background:var(--ice); } .hoshi .c-alert { background:var(--alert); }
+    .hoshi .c-text { background:#444; color:var(--text); }
+    .hoshi .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+    .hoshi .btn { border:0; border-radius:20px; padding:9px 22px; font-weight:700; font-size:14px; color:#000; background:var(--orange); cursor:pointer; text-transform:uppercase; letter-spacing:.06em; }
+    .hoshi .btn:hover { filter:brightness(1.12); } .hoshi .btn[disabled] { opacity:.35; cursor:default; filter:none; }
+    .hoshi .btn.violet { background:var(--violet); } .hoshi .btn.ice { background:var(--ice); } .hoshi .btn.alert { background:var(--alert); } .hoshi .btn.gold { background:var(--gold); }
+    .hoshi .muted { opacity:.75; font-size:13px; line-height:1.45; }
+    .hoshi .pbar { height:18px; background:#1b1b24; border-radius:9px; overflow:hidden; flex:1; min-width:160px; }
+    .hoshi .pbar > i { display:block; height:100%; width:0; background:var(--orange); transition:width .4s; }
+    .hoshi .files .f { display:grid; grid-template-columns:minmax(120px,1fr) 160px 150px; gap:10px; align-items:center; margin:5px 0; font-size:13px; }
+    .hoshi .files .f .pbar { height:12px; min-width:0; } .hoshi .files .f .pbar > i { background:var(--peri); }
+    .hoshi .files .f span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .hoshi .log { background:#08080d; border:2px solid #22222c; border-radius:12px; padding:8px; max-height:260px; overflow:auto; font-size:13px; }
+    .hoshi .ll { display:flex; gap:8px; margin:2px 0; align-items:baseline; }
+    .hoshi .chip { flex:none; min-width:104px; text-align:center; border-radius:11px; padding:1px 8px; font-size:11px; font-weight:700; color:#000; text-transform:uppercase; }
+    .hoshi .ll .t { word-break:break-all; }
+    .hoshi .pill { display:flex; gap:8px; align-items:center; margin:4px 0; }
+    .hoshi .pill b { min-width:46px; text-align:center; border-radius:13px; padding:1px 8px; color:#000; }
+    .hoshi .yellow { border:2px solid var(--gold); border-radius:12px; padding:8px 12px; margin-top:12px; }
+    .hoshi .yellow h4 { margin:0 0 6px; color:var(--gold); text-transform:uppercase; font-size:14px; }
+    .hoshi .yellow .p { font-size:13px; margin:5px 0; word-break:break-all; } .hoshi .yellow .r { color:var(--gold); padding-left:14px; }
+    .hoshi .grid { display:grid; grid-template-columns:minmax(200px,280px) 1fr; gap:10px 16px; align-items:start; }
+    .hoshi .grid > label { padding-top:7px; font-size:14px; }
+    .hoshi .grid .hint { font-size:12px; opacity:.7; margin-top:3px; line-height:1.4; }
+    .hoshi input[type=text], .hoshi input[type=number], .hoshi select { background:#111; color:var(--text); border:2px solid var(--peri); border-radius:10px; padding:6px 10px; font-size:14px; width:100%; max-width:420px; font-family:inherit; }
+    .hoshi input[type=checkbox] { width:18px; height:18px; accent-color:var(--orange); vertical-align:middle; margin-right:8px; }
+    .hoshi .libs { border:2px solid #22222c; border-radius:12px; padding:6px 12px; max-width:560px; }
+    .hoshi .libs label { display:block; padding:3px 0; font-size:14px; } .hoshi .libs .loc { font-size:12px; opacity:.65; padding-left:28px; word-break:break-all; }
+    .hoshi .hits { max-width:620px; margin-top:6px; } .hoshi .hit { padding:6px 10px; border-radius:10px; cursor:pointer; font-size:14px; } .hoshi .hit:hover { background:#1c1c28; }
+    .hoshi .hit.sel { background:var(--violet); color:#000; } .hoshi .hit small { display:block; opacity:.7; word-break:break-all; }
+    .hoshi .samples .s { display:flex; gap:10px; align-items:center; margin:6px 0; font-size:14px; flex-wrap:wrap; }
+    .hoshi .foot { background:var(--gold); color:#000; border-radius:0 0 18px 18px; text-align:right; padding:3px 16px; font-weight:700; font-size:12px; text-transform:uppercase; margin:14px -16px -20px; }
+    @media (max-width:640px) { .hoshi .grid { grid-template-columns:1fr; } .hoshi .files .f { grid-template-columns:1fr; } .hoshi .elbow { width:36px; } .hoshi .stamp { display:none; } }
+</style>
+
+<div data-role="content">
+<div class="content-primary hoshi">
+
+    <div class="head">
+        <div class="elbow"></div>
+        <div class="title">Hoshi // Communications Officer</div>
+        <div class="stamp">STARDATE <span id="hStardate">------.-</span></div>
+    </div>
+    <div class="muted" id="hEnv">Hailing frequencies open. Checking the ffmpeg subspace link...</div>
+
+    <!-- ===================== CONTROLS ===================== -->
+    <div class="panel">
+        <div class="ph"><div class="cap">Main computer</div><div class="bar"></div><div class="end"></div></div>
+        <div class="row">
+            <button type="button" class="btn ice" id="hSim">Simulate</button>
+            <button type="button" class="btn" id="hRun">Run for real</button>
+            <button type="button" class="btn alert" id="hCancel" disabled>Cancel</button>
+            <label class="muted"><input type="checkbox" id="hRedo">Redo: rebuild the tracks Hoshi made earlier</label>
+        </div>
+        <div class="muted">Simulate shows what would happen and changes nothing. Both buttons use the saved settings below.
+            The nightly task (Dashboard &gt; Scheduled Tasks) also runs as a simulation until you switch off Simulation mode.</div>
+        <div class="row">
+            <span id="hState" class="chip c-periwinkle">Standing by</span>
+            <div class="pbar"><i id="hBar"></i></div>
+            <span id="hPct" class="muted">0%</span>
+            <span id="hCount" class="muted"></span>
+        </div>
+        <div class="files" id="hFiles"></div>
+        <div class="log" id="hLog"><div class="muted">No activity yet.</div></div>
+    </div>
+
+    <!-- ===================== LAST LOG ===================== -->
+    <div class="panel">
+        <div class="ph"><div class="cap" style="background:var(--gold)">Hoshi's log</div><div class="bar" style="background:var(--peri)"></div><div class="end" style="background:var(--orange)"></div></div>
+        <div id="hLast" class="muted">No run recorded yet.</div>
+    </div>
+
+    <!-- ===================== SETTINGS ===================== -->
+    <div class="panel">
+        <div class="ph"><div class="cap" style="background:var(--violet)">Settings</div><div class="bar" style="background:var(--orange)"></div><div class="end" style="background:var(--peri)"></div></div>
+        <div class="grid">
+            <label for="sProfile">Mix profile</label>
+            <div><select id="sProfile"></select><div class="hint" id="sProfileHint"></div>
+                <div class="hint">Not sure? Build a comparison clip further down and choose by ear.</div></div>
+
+            <label for="sDuck">Ducking depth (dB)</label>
+            <div><input type="number" id="sDuck" min="3" max="30" step="0.5"><div class="hint">How far music and effects may dip under speech (duck and cinema profiles). Default 9.</div></div>
+
+            <label>2.1 track</label>
+            <div><label><input type="checkbox" id="sKeep21">Also build a 2.1 (AC-3) track with the film's bass on its own channel</label>
+                <div class="hint">For systems with a subwoofer. It adds about 400 MB per film and gives a plain 2.0 soundbar no benefit.</div></div>
+
+            <label>Original files</label>
+            <div><label><input type="checkbox" id="sKeepOrig">Keep the original file and write a separate "_stereo" copy</label>
+                <div class="hint">Off: the verified new file replaces the original and keeps its name. The original audio track is kept inside either way.</div></div>
+
+            <label>MP4 to MKV</label>
+            <div><label><input type="checkbox" id="sRemux">Remux .mp4 / .m4v / .mov files to .mkv</label>
+                <div class="hint">No re-encoding. mp4 cannot store track titles, mkv can. Jellyfin sees a renamed file as a new item, so watched state of remuxed files may not carry over.</div></div>
+
+            <label>Libraries</label>
+            <div><label><input type="checkbox" id="sAll">All video libraries</label>
+                <div class="libs" id="sLibs" style="margin-top:6px"></div></div>
+
+            <label for="sWorkers">Files at once</label>
+            <div><input type="number" id="sWorkers" min="1" max="8" step="1"><div class="hint">Keep 1 on a single spinning disk; more only on SSD, NVMe or RAID.</div></div>
+
+            <label for="sLang">Language for new tracks</label>
+            <div><input type="text" id="sLang" maxlength="3" placeholder="eng"><div class="hint">Used only when the source track has no language tag. Empty = leave unset.</div></div>
+
+            <label for="sExt">File extensions</label>
+            <div><input type="text" id="sExt"><div class="hint">Comma-separated.</div></div>
+
+            <label>Scheduled runs</label>
+            <div><label><input type="checkbox" id="sSim">Simulation mode (the nightly task only reports, changes nothing)</label>
+                <div class="hint">Leave this on for the first night, read Hoshi's log, then switch it off.</div></div>
+
+            <label>After a run</label>
+            <div><label><input type="checkbox" id="sRefresh">Ask Jellyfin to rescan the library when files changed</label>
+                <div class="hint">Radarr and Sonarr need their own rescan if filenames changed to .mkv.</div></div>
+
+            <label for="sHead">Free space to keep (GB)</label>
+            <div><input type="number" id="sHead" min="0" step="0.5"><div class="hint">A temporary copy of each file is built beside it; a file is skipped if the disk could not hold it plus this margin.</div></div>
+
+            <label for="sFfmpeg">ffmpeg / ffprobe</label>
+            <div><input type="text" id="sFfmpeg" placeholder="empty = Jellyfin's own ffmpeg" style="margin-bottom:6px"><input type="text" id="sFfprobe" placeholder="empty = Jellyfin's own ffprobe"></div>
+
+            <label for="sState">State file</label>
+            <div><input type="text" id="sState" placeholder="empty = Jellyfin data folder"><div class="hint">Remembers processed files (path and size) as a second guard. You can point it at the Python script's ~/.convert_to_stereo_state.json to share its memory.</div></div>
+
+            <label for="sSampleDir">Sample folder</label>
+            <div><input type="text" id="sSampleDir" placeholder="empty = Jellyfin data folder"></div>
+
+            <label>Sounds</label>
+            <div><label><input type="checkbox" id="sSound">Play a chirp in this browser when a run finishes</label></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button type="button" class="btn gold" id="sSave">Save settings</button><span class="muted" id="sSaved"></span></div>
+    </div>
+
+    <!-- ===================== SAMPLE ===================== -->
+    <div class="panel">
+        <div class="ph"><div class="cap" style="background:var(--ice)">Comparison clip</div><div class="bar" style="background:var(--gold)"></div><div class="end" style="background:var(--violet)"></div></div>
+        <div class="muted">Builds ONE short video with every profile as its own audio track (A to E) plus the untouched original (F). Play it, switch audio tracks while the same scene plays, and pick by ear.
+            Choose a spot with a quiet conversation followed by loud action. Nothing in your library is changed.</div>
+        <div class="row">
+            <input type="text" id="mQuery" placeholder="Search your libraries by title" style="max-width:340px">
+            <button type="button" class="btn violet" id="mSearch">Search</button>
+        </div>
+        <div class="hits" id="mHits"></div>
+        <div class="row"><span class="muted">Chosen:</span><span id="mChosen" class="muted">nothing yet</span></div>
+        <div class="row">
+            <label class="muted">Start <input type="text" id="mStart" value="00:10:00" style="width:110px"></label>
+            <label class="muted">Length (seconds) <input type="number" id="mLen" value="120" min="10" max="600" style="width:100px"></label>
+            <button type="button" class="btn" id="mBuild" disabled>Build comparison clip</button>
+        </div>
+        <div class="muted" id="mMsg"></div>
+        <div class="samples" id="mList"></div>
+    </div>
+
+    <div class="foot">All original audio preserved</div>
+</div>
+</div>
+
+<script type="text/javascript">
+(function () {
+    var PLUGIN_ID = '0ccaa91d-6593-4cd9-90fd-8e8f8ad29aeb';
+    var page = document.querySelector('#HoshiPage');
+    var cfg = null, libs = [], profiles = [], timer = null, wasRunning = false, chosen = null, searchSeq = 0;
+
+    function $(id) { return page.querySelector('#' + id); }
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+    function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); }
+    function api(method, path, body) {
+        var o = { type: method, url: ApiClient.getUrl(path), dataType: 'json' };
+        if (body !== undefined) { o.data = JSON.stringify(body); o.contentType = 'application/json'; }
+        return ApiClient.ajax(o);
+    }
+    function colorClass(c) { return 'c-' + (['orange','gold','violet','periwinkle','ice','alert'].indexOf(c) >= 0 ? c : 'text'); }
+
+    // ---------------------------------------------------------------- sounds (same tones as the script)
+    function chirp(kind) {
+        var tones = { chirp: [[1319,70],[1760,120]], caution: [[740,140],[740,140]],
+                      alert: [[880,180],[660,180],[880,180],[660,180],[880,180],[660,180]] }[kind];
+        try {
+            var ctx = new (window.AudioContext || window.webkitAudioContext)(), t = ctx.currentTime;
+            tones.forEach(function (n) {
+                var o = ctx.createOscillator(), g = ctx.createGain();
+                o.frequency.value = n[0]; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination);
+                o.start(t); o.stop(t + n[1] / 1000); t += n[1] / 1000 + 0.03;
+            });
+            setTimeout(function () { ctx.close(); }, (t - ctx.currentTime) * 1000 + 300);
+        } catch (e) { /* no audio available */ }
+    }
+
+    // ---------------------------------------------------------------- rendering
+    function renderLive(live) {
+        $('hStardate').textContent = live.Stardate;
+        var running = live.Running;
+        $('hSim').disabled = running; $('hRun').disabled = running; $('hCancel').disabled = !running;
+        var st = $('hState');
+        st.textContent = running ? (live.DryRun ? 'Simulating' : live.Mode === 'redo' ? 'Rebuilding' : 'Working') : 'Standing by';
+        st.className = 'chip ' + (running ? 'c-orange' : 'c-periwinkle');
+        $('hBar').style.width = (live.Percent || 0) + '%';
+        $('hPct').textContent = Math.round(live.Percent || 0) + '%';
+        $('hCount').textContent = live.Total ? (live.Done + ' / ' + live.Total + ' files') : '';
+        var files = $('hFiles'); clear(files);
+        (live.Active || []).forEach(function (a) {
+            var row = el('div', 'f'); row.appendChild(el('span', '', a.Name));
+            var bar = el('div', 'pbar'), i = el('i'); i.style.width = a.Percent + '%'; bar.appendChild(i); row.appendChild(bar);
+            row.appendChild(el('span', 'muted', a.Percent.toFixed(0) + '%  ' + a.GbWritten.toFixed(1) + ' GB @ ' + Math.round(a.MbPerSec) + ' MB/s'));
+            files.appendChild(row);
+        });
+        var log = $('hLog'), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+        clear(log);
+        if (!live.Log || !live.Log.length) log.appendChild(el('div', 'muted', 'No activity yet.'));
+        (live.Log || []).forEach(function (l) {
+            var row = el('div', 'll'); row.appendChild(el('span', 'chip ' + colorClass(l.Color), l.Chip)); row.appendChild(el('span', 't', l.Text));
+            log.appendChild(row);
+        });
+        if (stick) log.scrollTop = log.scrollHeight;
+    }
+
+    function renderLast(last) {
+        var box = $('hLast'); clear(box);
+        if (!last) { box.textContent = 'No run recorded yet.'; return; }
+        box.appendChild(el('div', '', 'Stardate ' + last.Stardate + '  |  ' + last.Trigger + '  |  profile ' + last.Profile + (last.DryRun ? '  |  SIMULATION' : '')));
+        (last.Lines || []).forEach(function (l) { box.appendChild(el('div', '', l)); });
+        var rows = el('div'); rows.style.marginTop = '8px';
+        (last.Rows || []).forEach(function (r) {
+            var p = el('div', 'pill'); p.appendChild(el('b', colorClass(r.Color), String(r.Count))); p.appendChild(el('span', '', r.Label)); rows.appendChild(p);
+        });
+        box.appendChild(rows);
+        if (last.RemuxNotes && last.RemuxNotes.length) {
+            var n = el('div', 'yellow'); n.style.borderColor = 'var(--peri)'; var h = el('h4', '', 'Remux notes'); h.style.color = 'var(--peri)'; n.appendChild(h);
+            last.RemuxNotes.forEach(function (x) { n.appendChild(el('div', 'p', x.Path)); n.appendChild(el('div', 'p r', x.Reason)); });
+            box.appendChild(n);
+        }
+        if (last.NotRemuxed && last.NotRemuxed.length) {
+            var y = el('div', 'yellow'); y.appendChild(el('h4', '', 'Yellow alert: these files were left untouched'));
+            last.NotRemuxed.forEach(function (x) { y.appendChild(el('div', 'p', x.Path)); y.appendChild(el('div', 'p r', 'Unable to comply: ' + x.Reason)); });
+            box.appendChild(y);
+        }
+        box.appendChild(el('div', 'muted', last.Bottom || ''));
+    }
+
+    function poll() {
+        api('GET', 'Hoshi/Status').then(function (s) {
+            renderLive(s.Live); renderLast(s.Last);
+            if (wasRunning && !s.Live.Running) {
+                if (cfg && cfg.DashboardSounds) chirp(s.Last && s.Last.Errors > 0 ? 'alert' : s.Last && s.Last.Attention > 0 ? 'caution' : 'chirp');
+            }
+            wasRunning = s.Live.Running;
+        }, function () { /* server busy or restarting: try again next tick */ });
+    }
+
+    // ---------------------------------------------------------------- settings
+    function fillProfiles() {
+        var sel = $('sProfile'); clear(sel);
+        profiles.forEach(function (p) { var o = el('option', '', p.Name + (p.IsDefault ? '  (default)' : '') + ' - ' + p.Label); o.value = p.Name; sel.appendChild(o); });
+    }
+    function profileHint() {
+        var p = profiles.filter(function (x) { return x.Name === $('sProfile').value; })[0];
+        $('sProfileHint').textContent = p ? p.Description : '';
+    }
+    function fillLibs() {
+        var box = $('sLibs'); clear(box);
+        var sel = {}; (cfg.SelectedLibraryIds || []).forEach(function (id) { sel[id.toLowerCase()] = true; });
+        if (!libs.length) box.appendChild(el('div', 'muted', 'No video libraries found.'));
+        libs.forEach(function (l) {
+            var lab = el('label'); var cb = el('input'); cb.type = 'checkbox'; cb.value = l.Id; cb.checked = !!sel[l.Id.toLowerCase()];
+            lab.appendChild(cb); lab.appendChild(document.createTextNode(l.Name + '  (' + l.Type + ')')); box.appendChild(lab);
+            box.appendChild(el('div', 'loc', (l.Locations || []).join('  |  ')));
+        });
+        syncLibs();
+    }
+    function syncLibs() {
+        var all = $('sAll').checked;
+        Array.prototype.forEach.call($('sLibs').querySelectorAll('input'), function (cb) { cb.disabled = all; });
+        $('sLibs').style.opacity = all ? 0.5 : 1;
+    }
+    function fillForm() {
+        $('sProfile').value = cfg.Profile; profileHint();
+        $('sDuck').value = cfg.DuckDepthDb; $('sKeep21').checked = cfg.Keep21Track; $('sKeepOrig').checked = cfg.KeepOriginalFile;
+        $('sRemux').checked = cfg.RemuxToMkv; $('sAll').checked = cfg.AllLibraries; $('sWorkers').value = cfg.Workers;
+        $('sLang').value = cfg.Language; $('sExt').value = cfg.Extensions; $('sSim').checked = cfg.SimulationMode;
+        $('sRefresh').checked = cfg.RefreshLibraryAfterRun; $('sHead').value = cfg.FreeSpaceHeadroomGb;
+        $('sFfmpeg').value = cfg.FfmpegPath; $('sFfprobe').value = cfg.FfprobePath; $('sState').value = cfg.StateFilePath;
+        $('sSampleDir').value = cfg.SampleFolder; $('sSound').checked = cfg.DashboardSounds;
+        fillLibs();
+    }
+    function save() {
+        cfg.Profile = $('sProfile').value; cfg.DuckDepthDb = parseFloat($('sDuck').value) || 9;
+        cfg.Keep21Track = $('sKeep21').checked; cfg.KeepOriginalFile = $('sKeepOrig').checked; cfg.RemuxToMkv = $('sRemux').checked;
+        cfg.AllLibraries = $('sAll').checked; cfg.Workers = parseInt($('sWorkers').value, 10) || 1;
+        cfg.Language = $('sLang').value.trim(); cfg.Extensions = $('sExt').value.trim(); cfg.SimulationMode = $('sSim').checked;
+        cfg.RefreshLibraryAfterRun = $('sRefresh').checked; cfg.FreeSpaceHeadroomGb = parseFloat($('sHead').value) || 0;
+        cfg.FfmpegPath = $('sFfmpeg').value.trim(); cfg.FfprobePath = $('sFfprobe').value.trim(); cfg.StateFilePath = $('sState').value.trim();
+        cfg.SampleFolder = $('sSampleDir').value.trim(); cfg.DashboardSounds = $('sSound').checked;
+        cfg.SelectedLibraryIds = Array.prototype.filter.call($('sLibs').querySelectorAll('input'), function (c) { return c.checked; }).map(function (c) { return c.value; });
+        Dashboard.showLoadingMsg();
+        return ApiClient.updatePluginConfiguration(PLUGIN_ID, cfg).then(function (r) {
+            Dashboard.processPluginConfigurationUpdateResult(r);
+            $('sSaved').textContent = 'Saved.';
+            setTimeout(function () { $('sSaved').textContent = ''; }, 3000);
+            return loadEnv();
+        });
+    }
+
+    function loadEnv() {
+        return api('GET', 'Hoshi/Environment').then(function (e) {
+            $('hEnv').textContent = e.Found ? ('Hailing frequencies open. ' + e.Version + '  (' + e.Ffmpeg + ')') : ('RED ALERT: ffmpeg was not found at "' + e.Ffmpeg + '". Set the path under Settings.');
+            $('mMsg').dataset.folder = e.SampleFolder || '';
+        });
+    }
+
+    // ---------------------------------------------------------------- run buttons
+    function start(dry) {
+        api('POST', 'Hoshi/Run', { DryRun: dry, Redo: $('hRedo').checked }).then(poll, function (r) {
+            if (r && r.status === 409) { Dashboard.alert('A run is already in progress.'); poll(); }
+            else Dashboard.alert('Unable to comply: the run could not be started.');
+        });
+    }
+
+    // ---------------------------------------------------------------- samples
+    function renderHits(hits) {
+        var box = $('mHits'); clear(box);
+        if (!hits.length) { box.appendChild(el('div', 'muted', 'No matches.')); return; }
+        hits.forEach(function (h) {
+            var d = el('div', 'hit', h.Name + (h.Year ? ' (' + h.Year + ')' : '')); d.appendChild(el('small', '', h.Path));
+            d.addEventListener('click', function () {
+                Array.prototype.forEach.call(box.children, function (c) { c.classList.remove('sel'); });
+                d.classList.add('sel'); chosen = h; $('mChosen').textContent = h.Name; $('mBuild').disabled = false;
+            });
+            box.appendChild(d);
+        });
+    }
+    function loadSamples() {
+        api('GET', 'Hoshi/Samples').then(function (list) {
+            var box = $('mList'); clear(box);
+            if (!list.length) return;
+            box.appendChild(el('div', 'muted', 'Clips on the server' + (($('mMsg').dataset.folder) ? ' (' + $('mMsg').dataset.folder + ')' : '') + ':'));
+            list.forEach(function (s) {
+                var row = el('div', 's'); row.appendChild(el('span', '', s.Name)); row.appendChild(el('span', 'muted', (s.Bytes / 1e6).toFixed(0) + ' MB'));
+                var b = el('button', 'btn ice', 'Download'); b.type = 'button'; b.addEventListener('click', function () { download(s.Name, b); });
+                row.appendChild(b); box.appendChild(row);
+            });
+        });
+    }
+    function download(name, btn) {
+        btn.disabled = true; btn.textContent = 'Fetching...';
+        fetch(ApiClient.getUrl('Hoshi/Samples/' + encodeURIComponent(name)), { headers: { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' } })
+            .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.blob(); })
+            .then(function (b) {
+                var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
+            })
+            .catch(function () { Dashboard.alert('Unable to comply: the download failed.'); })
+            .then(function () { btn.disabled = false; btn.textContent = 'Download'; });
+    }
+
+    // ---------------------------------------------------------------- wiring
+    page.addEventListener('pageshow', function () {
+        Dashboard.showLoadingMsg();
+        Promise.all([ApiClient.getPluginConfiguration(PLUGIN_ID), api('GET', 'Hoshi/Libraries'), api('GET', 'Hoshi/Profiles')]).then(function (r) {
+            cfg = r[0]; libs = r[1]; profiles = r[2];
+            fillProfiles(); fillForm(); loadEnv(); loadSamples(); poll();
+            Dashboard.hideLoadingMsg();
+        }, function () { Dashboard.hideLoadingMsg(); Dashboard.alert('Unable to comply: Hoshi could not load its settings.'); });
+        if (!timer) timer = setInterval(poll, 1500);
+    });
+    page.addEventListener('pagehide', function () { if (timer) { clearInterval(timer); timer = null; } });
+
+    $('hSim').addEventListener('click', function () { start(true); });
+    $('hRun').addEventListener('click', function () {
+        if (window.confirm('Run for real?\n\nHoshi will replace files in your libraries with verified copies that keep every original audio track. Simulating first is a good idea.')) start(false);
+    });
+    $('hCancel').addEventListener('click', function () { api('POST', 'Hoshi/Cancel').then(poll); });
+    $('sProfile').addEventListener('change', profileHint);
+    $('sAll').addEventListener('change', syncLibs);
+    $('sSave').addEventListener('click', save);
+    $('mSearch').addEventListener('click', function () {
+        var q = $('mQuery').value.trim(); if (!q) return; var seq = ++searchSeq;
+        api('GET', 'Hoshi/Search?q=' + encodeURIComponent(q)).then(function (h) { if (seq === searchSeq) renderHits(h); });
+    });
+    $('mQuery').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('mSearch').click(); } });
+    $('mBuild').addEventListener('click', function () {
+        if (!chosen) return; var b = $('mBuild'); b.disabled = true; $('mMsg').textContent = 'COMPUTER: BUILDING COMPARISON CLIP ... (this takes a moment)';
+        api('POST', 'Hoshi/Sample', { Path: chosen.Path, Start: $('mStart').value.trim(), Length: parseInt($('mLen').value, 10) || 120 }).then(function (r) {
+            $('mMsg').textContent = r.Ok ? ('COMPLETE: ' + r.Name + '. Play it and switch audio tracks A-F: A old mix, B clear, C clear + ducking, D night mode, E cinema, F original.') : ('RED ALERT: ' + r.Error);
+            loadSamples();
+        }, function () { $('mMsg').textContent = 'RED ALERT: the request failed.'; }).then(function () { b.disabled = false; });
+    });
+})();
+</script>
+</div>
+</body>
+</html>

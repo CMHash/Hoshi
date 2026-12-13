@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile check ONLY. Stubs mirror the signatures in jellyfin/jellyfin tag v12.4 that the plugin shell uses,
+       so the real shell sources can be compiled without the Jellyfin NuGet packages. Not shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Jellyfin.Plugin.Hoshi</RootNamespace>
+    <AssemblyName>Jellyfin.Plugin.Hoshi.StubCheck</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Hoshi.Core\Hoshi.Core.csproj" />
+    <Compile Include="..\..\src\Jellyfin.Plugin.Hoshi\**\*.cs" Exclude="..\..\src\Jellyfin.Plugin.Hoshi\obj\**;..\..\src\Jellyfin.Plugin.Hoshi\bin\**" />
+    <EmbeddedResource Include="..\..\src\Jellyfin.Plugin.Hoshi\Configuration\configPage.html" LogicalName="Jellyfin.Plugin.Hoshi.Configuration.configPage.html" />
+  </ItemGroup>
+</Project>
