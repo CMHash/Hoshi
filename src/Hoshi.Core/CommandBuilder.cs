@@ -14,7 +14,8 @@ public static class CommandBuilder
     public static List<string> BuildMix(
         string input, string outPath, IReadOnlyList<AudioStream> originals, MixProfile profile,
         double duckDepth, string? language, bool want21,
-        IReadOnlyList<string>? subCodecs = null, IReadOnlyList<int>? coverV = null)
+        IReadOnlyList<string>? subCodecs = null, IReadOnlyList<int>? coverV = null,
+        DefaultAudioChoice defaultAudio = DefaultAudioChoice.Stereo, FlagPlan? flags = null)
     {
         var src = originals[0];                  // the main track the new mixes are built from
         var gr = FilterGraph.Build(profile, $"[0:{src.Index}]", src.Channels, "", duckDepth, want21);
@@ -50,9 +51,14 @@ public static class CommandBuilder
             if (string.IsNullOrEmpty(originals[k].Title))
                 cmd.AddRange(new[] { $"-metadata:s:a:{k + nGen}", $"title=Original {Fmt.LayoutName(originals[k].Channels)}" });
 
-        cmd.AddRange(new[] { "-disposition:a:0", "default" });          // new 2.0 plays by default,
-        for (int k = 1; k < originals.Count + nGen; k++)                // nothing else claims default
-            cmd.AddRange(new[] { $"-disposition:a:{k}", "0" });
+        int chosen = FlagPlanner.DefaultOutputIndex(defaultAudio, want21);   // 0 = the new 2.0 (the usual choice)
+        for (int k = 0; k < originals.Count + nGen; k++)                     // exactly one track claims default
+            cmd.AddRange(new[] { $"-disposition:a:{k}", k == chosen ? "default" : "0" });
+        if (flags != null && flags.HasSubtitleChanges)                       // subtitles that must not switch on by themselves
+        {
+            AddFlagArgs(cmd, flags.Subtitles);
+            if (outMkv) cmd.AddRange(new[] { "-default_mode", "passthrough" });   // do not let the mkv muxer re-mark one
+        }
         cmd.AddRange(new[] { "-metadata", $"{MediaProbe.MarkerTag}={profile.Name}" });
         if (RemuxPlanner.Mp4Like.Contains(Path.GetExtension(outPath)))
             cmd.AddRange(new[] { "-movflags", "+use_metadata_tags" });  // lets mp4 keep custom tags
@@ -63,7 +69,7 @@ public static class CommandBuilder
     /// tracks get an "Original 5.1" title, and tracks generated earlier get their tag and title back.</summary>
     public static List<string> BuildRemux(
         string input, IReadOnlyList<AudioStream> audio, string? marker,
-        IReadOnlyList<string> subCodecs, IReadOnlyList<int> coverV)
+        IReadOnlyList<string> subCodecs, IReadOnlyList<int> coverV, FlagPlan? flags = null)
     {
         var cmd = new List<string>(Prefix) { "-i", input };
         cmd.AddRange(RemuxPlanner.VideoMapArgs(coverV));
@@ -85,7 +91,34 @@ public static class CommandBuilder
                 cmd.AddRange(new[] { $"-metadata:s:a:{k}", $"title=Original {Fmt.LayoutName(a.Channels)}" });
             }
         }
+        if (flags != null && !flags.IsEmpty)
+        {
+            AddFlagArgs(cmd, flags.Changes);
+            cmd.AddRange(new[] { "-default_mode", "passthrough" });    // the output is always mkv here
+        }
         return cmd;
+    }
+
+    /// <summary>Copy every stream into a new file, changing only default / forced flags. Used when a file needs
+    /// a flag correction and mkvpropedit is not available. Caller appends "-progress ... output".</summary>
+    public static List<string> BuildFlagCopy(string input, string outPath, FlagPlan plan)
+    {
+        var cmd = new List<string>(Prefix) { "-i", input, "-map", "0", "-c", "copy" };
+        AddFlagArgs(cmd, plan.Changes);
+        string ext = Path.GetExtension(outPath);
+        if (ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) || ext.Equals(".webm", StringComparison.OrdinalIgnoreCase))
+            cmd.AddRange(new[] { "-default_mode", "passthrough" });     // write exactly the flags the source had, plus our changes
+        if (RemuxPlanner.Mp4Like.Contains(ext))
+            cmd.AddRange(new[] { "-movflags", "+use_metadata_tags" });   // lets mp4 keep custom tags
+        return cmd;
+    }
+
+    /// <summary>"-disposition:s:0 -default-forced": relative edits, so a track's other flags (SDH, commentary ...) survive.</summary>
+    private static void AddFlagArgs(List<string> cmd, IEnumerable<FlagChange> changes)
+    {
+        foreach (var g in changes.GroupBy(c => (c.Kind, c.Ordinal)).OrderBy(g => g.Key.Kind).ThenBy(g => g.Key.Ordinal))
+            cmd.AddRange(new[] { $"-disposition:{g.Key.Kind}:{g.Key.Ordinal}",
+                                 string.Concat(g.Select(c => (c.Value ? "+" : "-") + c.Flag)) });
     }
 
     /// <summary>One short clip with every profile as a separate stereo audio track plus the untouched

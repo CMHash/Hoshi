@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Hoshi.Core;
 
 /// <summary>One audio stream of a file. Generated = created by Hoshi (or the Python script) earlier.</summary>
-public sealed record AudioStream(int Index, int Channels, string? Language, string Title, bool Generated)
+public sealed record AudioStream(int Index, int Channels, string? Language, string Title, bool Generated, bool IsDefault = false)
 {
     // Mutable copy helper used by the mp4 layout fallback.
     public AudioStream AsGenerated() => this with { Generated = true };
@@ -14,11 +14,16 @@ public sealed record AudioInfo(IReadOnlyList<AudioStream> Streams, string? Marke
 /// <summary>Any stream of a file (used by the mp4 -> mkv remux planner).</summary>
 public sealed record StreamEntry(int Index, string Type, string Codec, bool AttachedPic);
 
-public sealed record ToolPaths(string Ffmpeg, string Ffprobe);
+/// <summary>MkvPropEdit is optional: when set, default/forced flags of .mkv files are edited in place with it
+/// (about a second per file, no copy). Without it Hoshi copies the file with ffmpeg instead.</summary>
+public sealed record ToolPaths(string Ffmpeg, string Ffprobe, string? MkvPropEdit = null);
 
 public enum FileStatus
 {
     Converted, Remuxed, AlreadyStereo, Skipped, WouldConvert, WouldRemux, NotRemuxed, Error, Cancelled,
+    /// <summary>Only the default / forced flags of existing tracks were corrected (no audio was rebuilt).</summary>
+    FlagsFixed,
+    WouldFixFlags,
 }
 
 public sealed record FileResult(string Path, FileStatus Status, string? Message = null, string? FinalPath = null);
@@ -32,6 +37,13 @@ public sealed class HoshiOptions
     public double DuckDepthDb { get; set; } = Profiles.DefaultDuckDepth;
     /// <summary>Build the 2.1 (AC-3) track as well as the 2.0 track.</summary>
     public bool Keep21Track { get; set; } = true;
+    /// <summary>Which audio track plays by default in files that hold Hoshi's tracks.</summary>
+    public DefaultAudioChoice DefaultAudio { get; set; } = DefaultAudioChoice.Stereo;
+    /// <summary>Clear the "default" flag on subtitle tracks so subtitles do not switch on by themselves.
+    /// The tracks stay in the file and can still be chosen by hand.</summary>
+    public bool ClearDefaultSubtitles { get; set; }
+    /// <summary>Only with ClearDefaultSubtitles: also clear forced subtitle tracks (default AND forced flags).</summary>
+    public bool ClearForcedSubtitles { get; set; }
     /// <summary>Keep the original file and write a separate "_stereo" copy instead.</summary>
     public bool KeepOriginalFile { get; set; }
     /// <summary>.mp4/.m4v/.mov files always end up as .mkv.</summary>
@@ -47,6 +59,13 @@ public sealed class HoshiOptions
 
     public static readonly string[] DefaultExtensions =
         { ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv", ".flv" };
+
+    public static DefaultAudioChoice ParseDefaultAudio(string? text) => (text ?? "").Trim().ToLowerInvariant() switch
+    {
+        "stereo21" or "2.1" or "21" => DefaultAudioChoice.Stereo21,
+        "original" => DefaultAudioChoice.Original,
+        _ => DefaultAudioChoice.Stereo,
+    };
 
     public static HashSet<string> ParseExtensions(string? csv)
     {

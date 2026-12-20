@@ -36,13 +36,37 @@ public sealed class MediaProbe
         return d;
     }
 
+    private static bool Flag(JsonElement stream, string name) =>
+        stream.TryGetProperty("disposition", out var d) && d.ValueKind == JsonValueKind.Object
+        && d.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.GetInt32() != 0;
+
+    /// <summary>Subtitle tracks with their default / forced flags, in file order. Null if the file cannot be probed.</summary>
+    public async Task<List<SubtitleStream>?> GetSubtitlesAsync(string path, CancellationToken ct)
+    {
+        using var doc = await ProbeAsync(new[]
+        {
+            "-v", "error", "-select_streams", "s",
+            "-show_entries", "stream=index:stream_disposition=default,forced",
+            "-of", "json", path,
+        }, ct).ConfigureAwait(false);
+        if (doc is null) return null;
+        var list = new List<SubtitleStream>();
+        if (doc.RootElement.TryGetProperty("streams", out var arr))
+        {
+            int ord = 0;
+            foreach (var s in arr.EnumerateArray())
+                list.Add(new SubtitleStream(ord++, Flag(s, "default"), Flag(s, "forced")));
+        }
+        return list;
+    }
+
     /// <summary>Audio streams plus which ones Hoshi generated. Null if the file cannot be probed.</summary>
     public async Task<AudioInfo?> GetAudioInfoAsync(string path, CancellationToken ct)
     {
         using var doc = await ProbeAsync(new[]
         {
             "-v", "error", "-select_streams", "a",
-            "-show_entries", "stream=index,channels:stream_tags:format_tags",
+            "-show_entries", "stream=index,channels:stream_tags:stream_disposition=default:format_tags",
             "-of", "json", path,
         }, ct).ConfigureAwait(false);
         if (doc is null) return null;
@@ -56,12 +80,13 @@ public sealed class MediaProbe
                 tags.TryGetValue("title", out var title);
                 tags.TryGetValue("language", out var lang);
                 int channels = s.TryGetProperty("channels", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0;
+                bool isDefault = Flag(s, "default");
                 bool gen = (tags.TryGetValue(GenTag.ToLowerInvariant(), out var gv) && !string.IsNullOrEmpty(gv))
                            || GenTitlePrefixes.Any(pre => (title ?? "").StartsWith(pre, StringComparison.Ordinal));
                 streams.Add(new AudioStream(
                     s.GetProperty("index").GetInt32(), channels,
                     string.IsNullOrEmpty(lang) || lang == "und" ? null : lang,
-                    title ?? "", gen));
+                    title ?? "", gen, isDefault));
             }
         }
 

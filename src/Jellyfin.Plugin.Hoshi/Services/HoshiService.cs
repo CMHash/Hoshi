@@ -50,13 +50,17 @@ public sealed class HoshiService
 
     public ToolPaths ResolveTools(PluginConfiguration c) => new(
         string.IsNullOrWhiteSpace(c.FfmpegPath) ? _encoder.EncoderPath : c.FfmpegPath.Trim(),
-        string.IsNullOrWhiteSpace(c.FfprobePath) ? _encoder.ProbePath : c.FfprobePath.Trim());
+        string.IsNullOrWhiteSpace(c.FfprobePath) ? _encoder.ProbePath : c.FfprobePath.Trim(),
+        c.UseMkvPropEdit ? FlagTools.FindMkvPropEdit(c.MkvPropEditPath) : null);
 
     private static HoshiOptions BuildOptions(PluginConfiguration c, bool dryRun, bool redo) => new()
     {
         Profile = Profiles.Exists(c.Profile) ? c.Profile : Profiles.DefaultName,
         DuckDepthDb = Math.Clamp(c.DuckDepthDb, 3, 30),
         Keep21Track = c.Keep21Track,
+        DefaultAudio = HoshiOptions.ParseDefaultAudio(c.DefaultAudio),
+        ClearDefaultSubtitles = c.DisableDefaultSubtitles,
+        ClearForcedSubtitles = c.DisableDefaultSubtitles && c.AlsoDisableForcedSubtitles,
         KeepOriginalFile = c.KeepOriginalFile,
         RemuxToMkv = c.RemuxToMkv,
         DryRun = dryRun,
@@ -240,6 +244,9 @@ public sealed class HoshiService
         var full = Path.Combine(SampleDir(Config), name);
         return File.Exists(full) ? full : null;
     }
+
+    /// <summary>Path of the mkvpropedit that will be used for in-place flag edits, or null (flags are then edited with an ffmpeg copy).</summary>
+    public string? FlagToolPath => ResolveTools(Config).MkvPropEdit;
 
     public async Task<(string Ffmpeg, string? Version)> DescribeToolsAsync(CancellationToken ct)
     {

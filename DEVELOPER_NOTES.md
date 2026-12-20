@@ -49,6 +49,33 @@ tests/JellyfinStubs/            Compiles the real shell sources against stubs of
 * Scheduled runs honour *Simulation mode* (default on).
 * The terminal-only options (`--sound`, `--ascii`, `--no-color`) became a browser chirp and the dashboard theme.
 
+## Default track and subtitle flags (1.1)
+
+* `FlagPlanner.Plan` compares a file's audio default flags and (when the setting is on) subtitle default / forced flags with the
+  settings and returns the minimal list of `FlagChange`s. It is pure, so it is unit-tested without ffmpeg.
+* Audio flags are only ever changed on files that hold Hoshi's generated tracks; exactly one audio track is default afterwards.
+  Files Hoshi never touched keep their audio flags. Subtitle clearing applies to every scanned video when the setting is on.
+* Three ways a flag change is applied: (1) a new mix (`BuildMix`: `-disposition:a:k default|0`, same tokens as before when the
+  choice is Stereo, so the hoshi.py identity checks still hold; subtitles via relative `-disposition:s:N -default`);
+  (2) an mp4 -> mkv remux (`BuildRemux`); (3) a flag-only pass (`FileProcessor.FixFlagsAsync`) for files with nothing else to do:
+  mkvpropedit in place for `.mkv`/`.webm`, else `BuildFlagCopy` (`-map 0 -c copy` + dispositions) verified and moved over the original.
+* Dispositions are **relative** (`-default`, `+default`, `-default-forced`) so other flags (SDH, commentary ...) survive.
+  Whenever subtitle flags are cleared in mkv output, `-default_mode passthrough` is added, otherwise ffmpeg's Matroska muxer may
+  re-mark a track as default by itself. Only for mkv outputs: other muxers reject the option.
+* mkvpropedit edits are never interrupted by a cancel, are verified by re-probing, and fall back to the ffmpeg copy if they
+  fail or the flags did not stick. A file whose size changes is re-recorded in the state file (same mode).
+* `FileStatus.FlagsFixed` / `WouldFixFlags` are counted as changes (library rescan is queued) / simulation rows.
+* Keep-original mode: flag-only corrections are skipped for files Hoshi did not make.
+* Jellyfin's own per-user *Subtitle mode* / *audio language preference* still decide what is picked when they are not "Default".
+* ffprobe's csv writer adds a stray trailing comma for some tracks (AC-3 in mp4): parse JSON, as the engine does (the tests' csv helpers strip it).
+
+## Dashboard saving (1.1)
+
+The page tracks a `dirty` flag (any `input`/`change` inside the settings panel). Simulate / Run for real / Redo call
+`ensureSaved()` first: the settings are saved only if dirty, and a failed save blocks the run with an alert. `beforeunload`
+asks for confirmation when closing the tab with unsaved edits; leaving through Jellyfin's own navigation cannot be intercepted
+reliably, which is why the run buttons save first.
+
 ## Testing status
 
 Verified (see `tests/`):
@@ -63,9 +90,19 @@ Verified (see `tests/`):
 * Files made by hoshi.py are skipped by the plugin and vice versa.
 * Shell: library selection, music libraries excluded, simulation default, live run, rescan queued once, redo, single-run
   lock, cancel, persistence of the last log, sample building and download safety, missing ffmpeg fails the task.
-* Dashboard page: runs in a headless DOM against a mocked client; server-supplied text is never inserted as HTML.
+* Dashboard page: runs in a headless DOM against a mocked client (`tests/Dashboard`); server-supplied text is never inserted as HTML.
+* 1.1 flags: planner logic; each default-audio choice on new mixes (2.1 absent falls back to 2.0); subtitles off with and without
+  forced; already-processed files corrected without redo by both mkvpropedit and the ffmpeg copy with video, every audio and
+  subtitle track bit-identical, chapters and attachments kept, Hoshi's tags/titles/marker and the state-file entry intact, flipping
+  back and forth, idempotent re-runs; stereo-only files; keep-original rules; mkvpropedit failure -> ffmpeg fallback; low disk space;
+  mp4 -> mkv and mp4 kept as mp4; library run/summary/rescan; settings -> engine through the real service; dashboard save-before-run.
 
 **NOT verified (be honest with yourself about these):**
+* **1.1 flags with Jellyfin's own ffmpeg (7.x/8.x) and real mkvpropedit versions other than v82.** The relative `-disposition`
+  syntax and `-default_mode passthrough` were tested on ffmpeg 6.1.1 only.
+* **That Jellyfin and your players pick tracks as expected after the flags change** (it follows the flags and each user's playback
+  settings; not tested against a running server). Jellyfin needs the library rescan Hoshi queues to see the new flags.
+* Flag edits on files in use by a player, on network shares and on Windows.
 * **How any profile actually sounds on a real film.** Cinema in particular has only been checked by measurement on synthetic
   signals. Use the comparison clip.
 * **The plugin against the real Jellyfin packages.** The sandbox could not reach NuGet, so the shell was compiled against

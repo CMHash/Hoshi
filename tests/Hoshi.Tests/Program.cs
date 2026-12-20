@@ -432,6 +432,275 @@ Section("Whole-library run, scanner, sample clip, state file");
 }
 
 // ====================================================================
+Section("Default track and subtitle flags: planner (pure logic)");
+{
+    var g2 = new AudioStream(0, 2, "eng", "Stereo 2.0 - cinema", true, true);
+    var g3 = new AudioStream(1, 3, "eng", "2.1 - cinema + bass", true);
+    var o6 = new AudioStream(2, 6, "eng", "Original 5.1", false);
+    var full = new List<AudioStream> { g2, g3, o6 };
+    var no21 = new List<AudioStream> { g2, o6 };
+    Check("choose: stereo / 2.1 / original on 2.0+2.1+5.1 = 0 / 1 / 2",
+        FlagPlanner.ChooseDefaultAudio(full, DefaultAudioChoice.Stereo) == 0 && FlagPlanner.ChooseDefaultAudio(full, DefaultAudioChoice.Stereo21) == 1 && FlagPlanner.ChooseDefaultAudio(full, DefaultAudioChoice.Original) == 2);
+    Check("choose: 2.1 falls back to the 2.0 when the file has no 2.1", FlagPlanner.ChooseDefaultAudio(no21, DefaultAudioChoice.Stereo21) == 0);
+    Check("choose: original on 2.0+5.1 = 1", FlagPlanner.ChooseDefaultAudio(no21, DefaultAudioChoice.Original) == 1);
+    Check("choose: nothing to pick without generated tracks", FlagPlanner.ChooseDefaultAudio(new List<AudioStream> { o6 }, DefaultAudioChoice.Stereo) == null);
+    Check("output index for a fresh mix", FlagPlanner.DefaultOutputIndex(DefaultAudioChoice.Stereo, true) == 0 && FlagPlanner.DefaultOutputIndex(DefaultAudioChoice.Stereo21, true) == 1
+        && FlagPlanner.DefaultOutputIndex(DefaultAudioChoice.Stereo21, false) == 0 && FlagPlanner.DefaultOutputIndex(DefaultAudioChoice.Original, true) == 2 && FlagPlanner.DefaultOutputIndex(DefaultAudioChoice.Original, false) == 1);
+
+    var none = new List<SubtitleStream>();
+    var p0 = FlagPlanner.Plan(full, none, new HoshiOptions());
+    Check("default settings: a file already like Hoshi's needs no change", p0.IsEmpty, p0.Text);
+    var p1 = FlagPlanner.Plan(full, none, new HoshiOptions { DefaultAudio = DefaultAudioChoice.Original });
+    Check("original as default: 2.0 loses it, original gains it, nothing else",
+        p1.Changes.Count == 2 && p1.Changes.Contains(new FlagChange('a', 0, "default", false)) && p1.Changes.Contains(new FlagChange('a', 2, "default", true)), p1.Text);
+    var plain = new List<AudioStream> { o6 };
+    Check("audio flags of a file Hoshi never touched are left alone", FlagPlanner.Plan(plain, none, new HoshiOptions { DefaultAudio = DefaultAudioChoice.Original }).IsEmpty);
+
+    var subs = new List<SubtitleStream> { new(0, true, false), new(1, false, true), new(2, true, true), new(3, false, false) };
+    var ps = FlagPlanner.Plan(plain, subs, new HoshiOptions { ClearDefaultSubtitles = true });
+    Check("subtitles: only the plain default track is switched off, forced ones kept",
+        ps.Changes.Count == 1 && ps.Changes[0] == new FlagChange('s', 0, "default", false), string.Join(";", ps.Changes));
+    var pf = FlagPlanner.Plan(plain, subs, new HoshiOptions { ClearDefaultSubtitles = true, ClearForcedSubtitles = true });
+    Check("subtitles + forced: default and forced flags cleared where set",
+        pf.Changes.Count == 4 && pf.Changes.Contains(new FlagChange('s', 2, "default", false)) && pf.Changes.Contains(new FlagChange('s', 2, "forced", false)) && pf.Changes.Contains(new FlagChange('s', 1, "forced", false)), string.Join(";", pf.Changes));
+    Check("setting off: subtitles never touched", FlagPlanner.Plan(plain, subs, new HoshiOptions()).IsEmpty);
+    Check("forced option alone does nothing", FlagPlanner.Plan(plain, subs, new HoshiOptions { ClearForcedSubtitles = true }).IsEmpty);
+    Check("setting text parses", HoshiOptions.ParseDefaultAudio("original") == DefaultAudioChoice.Original && HoshiOptions.ParseDefaultAudio("stereo21") == DefaultAudioChoice.Stereo21
+        && HoshiOptions.ParseDefaultAudio("stereo") == DefaultAudioChoice.Stereo && HoshiOptions.ParseDefaultAudio(null) == DefaultAudioChoice.Stereo && HoshiOptions.ParseDefaultAudio("nonsense") == DefaultAudioChoice.Stereo);
+    var mkvArgs = FlagTools.MkvPropEditArgs("/x/f.mkv", p1);
+    Check("mkvpropedit arguments (tracks count from 1)", string.Join(' ', mkvArgs) == "/x/f.mkv --edit track:a1 --set flag-default=0 --edit track:a3 --set flag-default=1", string.Join(' ', mkvArgs));
+    var cmdSub = CommandBuilder.BuildFlagCopy("in.mkv", "out.mkv", pf);
+    Check("ffmpeg flag copy uses relative flags and the passthrough muxer mode",
+        string.Join(' ', cmdSub).Contains("-disposition:s:2 -default-forced") && string.Join(' ', cmdSub).Contains("-default_mode passthrough") && string.Join(' ', cmdSub).Contains("-map 0 -c copy"), string.Join(' ', cmdSub));
+}
+
+// ====================================================================
+Section("Default track and subtitle flags: new mixes");
+string? mkvprop = FlagTools.FindMkvPropEdit(null);
+var toolsMkv = new ToolPaths("ffmpeg", "ffprobe", mkvprop);
+async Task<FileResult> RunT(ToolPaths t, string path, Action<HoshiOptions>? tweak = null, RunReport? rep = null, ProcessedState? st = null)
+{
+    var o = new HoshiOptions(); tweak?.Invoke(o);
+    return await new FileProcessor(t, o, new RunMonitor(), rep ?? new RunReport(), st).ProcessAsync(path, null, default);
+}
+// ffprobe's csv writer adds a stray trailing comma for some tracks (AC-3 in mp4), so only the real fields are kept.
+string[] AudioDefaults(string f) => Exec("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream_disposition=default", "-of", "csv=p=0", f).Out
+    .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(',')[0].Trim()).ToArray();
+string[] SubFlags(string f) => Exec("ffprobe", "-v", "error", "-select_streams", "s", "-show_entries", "stream_disposition=default,forced", "-of", "csv=p=0", f).Out
+    .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => { var p = l.Split(','); return p[0].Trim() + "," + p[1].Trim(); }).ToArray();
+int Chapters(string f) => Exec("ffprobe", "-v", "error", "-show_chapters", "-show_entries", "chapter=id", "-of", "csv=p=0", f).Out.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+int Attachments(string f) => Exec("ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", f).Out.Split('\n').Count(l => l.Trim() == "attachment");
+
+// A film with every kind of extra a real file has: subtitles with chosen flags, chapters and an attached font.
+string MakeRich(string path, int ch, params string[] subDisp)
+{
+    var dir = Path.GetDirectoryName(path)!;
+    var a = new List<string> { "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=12:r=24",
+        "-f", "lavfi", "-i", $"aevalsrc={AudioExpr(ch, 12)}:s=48000:d=12:c={LayoutFor(ch)}" };
+    int next = 2; var subIdx = new List<int>();
+    for (int i = 0; i < subDisp.Length; i++)
+    {
+        string srt = Path.Combine(dir, $"s{i}.srt");
+        File.WriteAllText(srt, $"1\n00:00:01,000 --> 00:00:03,000\nLine {i}\n");
+        a.AddRange(new[] { "-i", srt }); subIdx.Add(next++);
+    }
+    string meta = Path.Combine(dir, "chapters.txt");
+    File.WriteAllText(meta, ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=6000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=6000\nEND=12000\ntitle=Two\n");
+    a.AddRange(new[] { "-i", meta }); int metaIdx = next++;
+    string font = Path.Combine(dir, "font.ttf"); File.WriteAllBytes(font, new byte[2048]);
+    a.AddRange(new[] { "-map", "0:v", "-map", "1:a" });
+    foreach (var i in subIdx) a.AddRange(new[] { "-map", i.ToString() });
+    a.AddRange(new[] { "-map_chapters", metaIdx.ToString(), "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "flac", "-c:s", "srt" });
+    for (int i = 0; i < subDisp.Length; i++) a.AddRange(new[] { $"-disposition:s:{i}", subDisp[i] });
+    a.AddRange(new[] { "-attach", font, "-metadata:s:t:0", "mimetype=application/x-truetype-font", path });
+    var r = Exec("ffmpeg", a.ToArray());
+    if (r.Code != 0) throw new Exception("could not build rich test source: " + r.Err);
+    return path;
+}
+string[] Fingerprint(string f, int nAudio, int nSubs)
+{
+    var l = new List<string> { Md5(f, "0:v:0") };
+    for (int i = 0; i < nAudio; i++) l.Add(Md5(f, $"0:a:{i}"));
+    for (int i = 0; i < nSubs; i++) l.Add(Md5(f, $"0:s:{i}"));
+    return l.ToArray();
+}
+
+{
+    var d = Dir("flagmix");
+    foreach (var (label, choice, want21, expect) in new[] {
+        ("stereo (the default)", DefaultAudioChoice.Stereo, true, "1,0,0"),
+        ("2.1", DefaultAudioChoice.Stereo21, true, "0,1,0"),
+        ("original", DefaultAudioChoice.Original, true, "0,0,1"),
+        ("2.1 asked but no 2.1 built: falls back to the 2.0", DefaultAudioChoice.Stereo21, false, "1,0"),
+        ("original, no 2.1 built", DefaultAudioChoice.Original, false, "0,1") })
+    {
+        string f = MakeSource(Path.Combine(d, $"film_{choice}_{want21}.mkv"), 6);
+        string om = Md5(f, "0:a:0");
+        var res = await Run(f, o => { o.DefaultAudio = choice; o.Keep21Track = want21; });
+        Check($"new mix, default = {label}: flags {expect}", res.Status == FileStatus.Converted && string.Join(",", AudioDefaults(f)) == expect, res.Status + " " + res.Message + " got " + string.Join(",", AudioDefaults(f)));
+        Check($"  original still bit-identical ({choice}, 2.1={want21})", Md5(f, $"0:a:{(want21 ? 2 : 1)}") == om);
+    }
+
+    string sf = MakeRich(Path.Combine(d, "subs.mkv"), 6, "default", "forced");
+    Check("test source: sub 1 default, sub 2 forced", string.Join("|", SubFlags(sf)) == "1,0|0,1", string.Join("|", SubFlags(sf)));
+    string sm0 = Md5(sf, "0:s:0"), sm1 = Md5(sf, "0:s:1");
+    var rs = await Run(sf, o => o.ClearDefaultSubtitles = true);
+    Check("mix + subtitles off: default cleared, forced kept", rs.Status == FileStatus.Converted && string.Join("|", SubFlags(sf)) == "0,0|0,1", rs.Status + " " + rs.Message + " " + string.Join("|", SubFlags(sf)));
+    Check("  both subtitle tracks and their text intact", Md5(sf, "0:s:0") == sm0 && Md5(sf, "0:s:1") == sm1);
+    Check("  chapters and attachment intact", Chapters(sf) == 2 && Attachments(sf) == 1, $"{Chapters(sf)} chapters, {Attachments(sf)} attachments");
+    Check("  audio default still the 2.0", string.Join(",", AudioDefaults(sf)) == "1,0,0");
+
+    string sf2 = MakeRich(Path.Combine(d, "subs2.mkv"), 6, "default+forced", "forced");
+    var rs2 = await Run(sf2, o => { o.ClearDefaultSubtitles = true; o.ClearForcedSubtitles = true; });
+    Check("mix + subtitles off + forced too: nothing flagged", rs2.Status == FileStatus.Converted && string.Join("|", SubFlags(sf2)) == "0,0|0,0", string.Join("|", SubFlags(sf2)));
+    string sf3 = MakeRich(Path.Combine(d, "subs3.mkv"), 6, "default+forced");
+    await Run(sf3, o => o.ClearDefaultSubtitles = true);
+    Check("a default+forced track is kept when forced is not included", string.Join("|", SubFlags(sf3)) == "1,1", string.Join("|", SubFlags(sf3)));
+    string sf4 = MakeRich(Path.Combine(d, "subs4.mkv"), 6, "default");
+    await Run(sf4);
+    Check("setting off: a default subtitle stays default (nothing changes by itself)", string.Join("|", SubFlags(sf4)) == "1,0", string.Join("|", SubFlags(sf4)));
+}
+
+// ====================================================================
+Section("Default track and subtitle flags: files that are already processed (no redo)");
+foreach (var (variant, t) in new[] { ("mkvpropedit", toolsMkv), ("ffmpeg copy", tools) })
+{
+    if (variant == "mkvpropedit" && mkvprop == null) { Console.WriteLine("  (skipped: mkvpropedit not installed)"); continue; }
+    var d = Dir("flagfix_" + variant.Replace(' ', '_'));
+    string f = MakeRich(Path.Combine(d, "film.mkv"), 6, "default", "forced");
+    string statePath = Path.Combine(d, "state.json");
+    var st = new ProcessedState(statePath);
+    var first = await RunT(t, f, st: st);            // an ordinary first run with the default settings
+    Check($"[{variant}] first run converts as before", first.Status == FileStatus.Converted && string.Join(",", AudioDefaults(f)) == "1,0,0" && string.Join("|", SubFlags(f)) == "1,0|0,1", first.Status + " " + first.Message);
+    var before = Fingerprint(f, 3, 2);
+    string hBefore = FileHash(f);
+
+    var sim = await RunT(t, f, o => { o.DefaultAudio = DefaultAudioChoice.Original; o.ClearDefaultSubtitles = true; o.DryRun = true; }, st: st);
+    Check($"[{variant}] simulate: would correct flags, file unchanged", sim.Status == FileStatus.WouldFixFlags && FileHash(f) == hBefore, sim.Status + " " + sim.Message);
+
+    var inf0 = await Audio(f);
+    var fixd = await RunT(t, f, o => { o.DefaultAudio = DefaultAudioChoice.Original; o.ClearDefaultSubtitles = true; }, st: st);
+    Check($"[{variant}] flags corrected without a redo", fixd.Status == FileStatus.FlagsFixed, fixd.Status + " " + fixd.Message);
+    Check($"[{variant}] original is now the default audio", string.Join(",", AudioDefaults(f)) == "0,0,1", string.Join(",", AudioDefaults(f)));
+    Check($"[{variant}] subtitles off by default, forced kept", string.Join("|", SubFlags(f)) == "0,0|0,1", string.Join("|", SubFlags(f)));
+    Check($"[{variant}] video, all 3 audio tracks and both subtitle tracks bit-identical", Fingerprint(f, 3, 2).SequenceEqual(before));
+    Check($"[{variant}] chapters and attachment kept", Chapters(f) == 2 && Attachments(f) == 1, $"{Chapters(f)} / {Attachments(f)}");
+    var inf1 = await Audio(f);
+    Check($"[{variant}] Hoshi's tracks, titles and marker still recognised", inf1.Marker == inf0.Marker && inf1.Streams.Select(x => x.Generated).SequenceEqual(inf0.Streams.Select(x => x.Generated))
+        && inf1.Streams.Select(x => x.Title).SequenceEqual(inf0.Streams.Select(x => x.Title)), inf1.Marker + " " + string.Join("|", inf1.Streams.Select(x => x.Title)));
+    var dur = await probe.GetDurationSecondsAsync(f, default);
+    Check($"[{variant}] duration preserved", dur is > 11.5 and < 12.5);
+    Check($"[{variant}] no temp file left", !Leftovers(d).Any());
+    Check($"[{variant}] 'already done' memory still matches the new file", st.IsDone(f) && st.ModeOf(f) == "cinema", st.ModeOf(f) ?? "null");
+    var again = await RunT(t, f, o => { o.DefaultAudio = DefaultAudioChoice.Original; o.ClearDefaultSubtitles = true; }, st: st);
+    Check($"[{variant}] next run finds nothing to do", again.Status == FileStatus.AlreadyStereo, again.Status.ToString());
+    var back = await RunT(t, f, st: st);
+    Check($"[{variant}] choosing 2.0 again puts the flag back", back.Status == FileStatus.FlagsFixed && string.Join(",", AudioDefaults(f)) == "1,0,0", back.Status + " " + string.Join(",", AudioDefaults(f)));
+    var viaTwo1 = await RunT(t, f, o => o.DefaultAudio = DefaultAudioChoice.Stereo21, st: st);
+    Check($"[{variant}] 2.1 as default", viaTwo1.Status == FileStatus.FlagsFixed && string.Join(",", AudioDefaults(f)) == "0,1,0", string.Join(",", AudioDefaults(f)));
+    Check($"[{variant}] audio still identical after three flips", Fingerprint(f, 3, 2).SequenceEqual(before));
+}
+
+// ====================================================================
+Section("Default track and subtitle flags: stereo-only files and safety rules");
+foreach (var (variant, t) in new[] { ("mkvpropedit", toolsMkv), ("ffmpeg copy", tools) })
+{
+    if (variant == "mkvpropedit" && mkvprop == null) continue;
+    var d = Dir("flagstereo_" + variant.Replace(' ', '_'));
+    string f = MakeRich(Path.Combine(d, "stereo.mkv"), 2, "default", "default+forced");
+    string h = FileHash(f);
+    var off = await RunT(t, f);
+    Check($"[{variant}] setting off: a stereo file is not touched", off.Status == FileStatus.AlreadyStereo && FileHash(f) == h, off.Status.ToString());
+    var fb = Fingerprint(f, 1, 2);
+    string audioBefore = string.Join(",", AudioDefaults(f));
+    var on = await RunT(t, f, o => o.ClearDefaultSubtitles = true);
+    Check($"[{variant}] setting on: stereo file's default subtitle switched off", on.Status == FileStatus.FlagsFixed && string.Join("|", SubFlags(f)) == "0,0|1,1", on.Status + " " + string.Join("|", SubFlags(f)));
+    Check($"[{variant}] audio and subtitles untouched", Fingerprint(f, 1, 2).SequenceEqual(fb) && Chapters(f) == 2 && Attachments(f) == 1);
+    Check($"[{variant}] audio default flag of a non-Hoshi file left alone", string.Join(",", AudioDefaults(f)) == audioBefore);
+}
+{
+    var d = Dir("flagkeep");
+    string f = MakeRich(Path.Combine(d, "stereo.mkv"), 2, "default");
+    string h = FileHash(f);
+    var r = await RunT(toolsMkv, f, o => { o.ClearDefaultSubtitles = true; o.KeepOriginalFile = true; });
+    Check("keep-original mode: an original Hoshi did not make is never edited", r.Status == FileStatus.AlreadyStereo && FileHash(f) == h, r.Status.ToString());
+
+    string g = MakeRich(Path.Combine(d, "film.mkv"), 6, "default");
+    await Run(g);
+    var r2 = await RunT(toolsMkv, g, o => { o.DefaultAudio = DefaultAudioChoice.Original; o.KeepOriginalFile = true; });
+    Check("keep-original mode: Hoshi's own file may still get its default track changed", r2.Status == FileStatus.FlagsFixed && string.Join(",", AudioDefaults(g)) == "0,0,1", r2.Status + " " + string.Join(",", AudioDefaults(g)));
+}
+if (!OperatingSystem.IsWindows() && mkvprop != null)
+{
+    var d = Dir("flagfallback");
+    string f = MakeRich(Path.Combine(d, "film.mkv"), 6, "default");
+    await Run(f);
+    var before = Fingerprint(f, 3, 1);
+    // "false" exits with 1 and changes nothing, like a mkvpropedit that cannot help: the ffmpeg copy must take over.
+    var r = await RunT(new ToolPaths("ffmpeg", "ffprobe", "/bin/false"), f, o => { o.DefaultAudio = DefaultAudioChoice.Original; o.ClearDefaultSubtitles = true; });
+    Check("broken mkvpropedit: falls back to the ffmpeg copy", r.Status == FileStatus.FlagsFixed && string.Join(",", AudioDefaults(f)) == "0,0,1" && string.Join("|", SubFlags(f)) == "0,0", r.Status + " " + r.Message);
+    Check("  nothing lost on the fallback", Fingerprint(f, 3, 1).SequenceEqual(before) && Chapters(f) == 2 && Attachments(f) == 1 && !Leftovers(d).Any());
+}
+{
+    var d = Dir("flaglow");
+    string f = MakeRich(Path.Combine(d, "stereo.mkv"), 2, "default");
+    string h = FileHash(f);
+    var r = await RunT(tools, f, o => { o.ClearDefaultSubtitles = true; o.FreeSpaceHeadroomBytes = long.MaxValue / 4; });
+    Check("ffmpeg copy path: low disk space leaves the file alone", r.Status == FileStatus.Error && FileHash(f) == h && !Leftovers(d).Any(), r.Status + " " + r.Message);
+}
+
+// ====================================================================
+Section("Default track and subtitle flags: mp4 and the library run");
+{
+    var d = Dir("flagmp4");
+    string f = Path.Combine(d, "film.mp4");
+    string srt = Path.Combine(d, "s.srt"); File.WriteAllText(srt, "1\n00:00:01,000 --> 00:00:03,000\nHi\n");
+    var r0 = Exec("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:d=6:r=24", "-f", "lavfi", "-i", $"aevalsrc={AudioExpr(6, 6)}:s=48000:d=6:c=5.1", "-i", srt,
+        "-map", "0:v", "-map", "1:a", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "mov_text", "-disposition:s:0", "default", f);
+    Check("test source: mp4 whose subtitle is flagged default", r0.Code == 0 && string.Join("|", SubFlags(f)) == "1,0", r0.Err + string.Join("|", SubFlags(f)));
+    var res = await Run(f, o => o.ClearDefaultSubtitles = true);
+    string mkv = Path.Combine(d, "film.mkv");
+    Check("mp4 -> mkv with subtitles off by default", res.Status == FileStatus.Converted && File.Exists(mkv) && !File.Exists(f), res.Status + " " + res.Message);
+    Check("  the mkv's subtitle is not default", File.Exists(mkv) && string.Join("|", SubFlags(mkv)) == "0,0", File.Exists(mkv) ? string.Join("|", SubFlags(mkv)) : "no mkv");
+    Check("  the 2.0 is the default audio", File.Exists(mkv) && string.Join(",", AudioDefaults(mkv)) == "1,0,0");
+
+    string g = Path.Combine(d, "plain.mp4");
+    Exec("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:d=6:r=24", "-f", "lavfi", "-i", "sine=d=6", "-i", srt, "-map", "0:v", "-map", "1:a", "-map", "2",
+        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "mov_text", "-disposition:s:0", "default", g);
+    var r2 = await Run(g, o => o.ClearDefaultSubtitles = true);
+    string gm = Path.Combine(d, "plain.mkv");
+    Check("stereo mp4 remux-only: subtitles off by default too", r2.Status == FileStatus.Remuxed && File.Exists(gm) && string.Join("|", SubFlags(gm)) == "0,0", r2.Status + " " + r2.Message);
+}
+{
+    var d = Dir("flagmp4keep");
+    string f = MakeSource(Path.Combine(d, "film.mp4"), 6);
+    await Run(f, o => o.RemuxToMkv = false);               // stays an mp4 with Hoshi's tracks
+    string orig = Md5(f, "0:a:2"); string vid = Md5(f, "0:v:0");
+    var i0 = await Audio(f);
+    var r = await Run(f, o => { o.RemuxToMkv = false; o.DefaultAudio = DefaultAudioChoice.Original; });
+    var i1 = await Audio(f);
+    Check("mp4 kept as mp4: default audio switched without a redo", r.Status == FileStatus.FlagsFixed && string.Join(",", AudioDefaults(f)) == "0,0,1", r.Status + " " + r.Message + " " + string.Join(",", AudioDefaults(f)));
+    Check("  audio and video untouched, Hoshi's marker kept, still an mp4", Md5(f, "0:a:2") == orig && Md5(f, "0:v:0") == vid && i1.Marker == i0.Marker && i1.Streams.Count == 3 && i1.Streams[0].Generated && i1.Streams[1].Generated && Path.GetExtension(f) == ".mp4" && !Leftovers(d).Any());
+    var r2 = await Run(f, o => { o.RemuxToMkv = false; o.DefaultAudio = DefaultAudioChoice.Original; });
+    Check("  and the next run leaves it alone", r2.Status == FileStatus.AlreadyStereo, r2.Status.ToString());
+}
+{
+    var d = Dir("flaglib");
+    string a = MakeRich(Path.Combine(d, "a.mkv"), 6, "default");
+    string b = MakeRich(Path.Combine(d, "b.mkv"), 2, "default");
+    var o1 = new HoshiOptions();
+    var lib1 = await new LibraryRunner(toolsMkv, o1, null, new RunMonitor()).RunAsync(new[] { d }, "test", default);   // first, an ordinary run
+    var o2 = new HoshiOptions { ClearDefaultSubtitles = true, DefaultAudio = DefaultAudioChoice.Original, DryRun = true };
+    var simSum = await new LibraryRunner(toolsMkv, o2, null, new RunMonitor()).RunAsync(new[] { d }, "test", default);
+    Check("library simulate: both files listed as 'would correct'", simSum.Rows.Any(r => r.Label.StartsWith("Would correct default") && r.Count == 2) && simSum.ChangedCount == 0, string.Join(" | ", simSum.Rows.Select(r => r.Count + " " + r.Label)));
+    var o3 = new HoshiOptions { ClearDefaultSubtitles = true, DefaultAudio = DefaultAudioChoice.Original };
+    var runSum = await new LibraryRunner(toolsMkv, o3, null, new RunMonitor()).RunAsync(new[] { d }, "test", default);
+    Check("library run: 2 files corrected and counted as changed (so Jellyfin rescans)", runSum.ChangedCount == 2 && runSum.Rows.Any(r => r.Label.StartsWith("Default audio / subtitles corrected") && r.Count == 2), string.Join(" | ", runSum.Rows.Select(r => r.Count + " " + r.Label)));
+    Check("  the log sentence says so", runSum.Lines.Any(l => l.Contains("orrected default tracks on 2")), string.Join(" / ", runSum.Lines));
+    Check("  result: a has original as default audio, both have no default subtitle", string.Join(",", AudioDefaults(a)) == "0,0,1" && string.Join("|", SubFlags(a)) == "0,0" && string.Join("|", SubFlags(b)) == "0,0");
+}
+
+// ====================================================================
 Section("Options and helpers");
 {
     Check("extension parsing", HoshiOptions.ParseExtensions("MP4, .mkv ;avi").SetEquals(new[] { ".mp4", ".mkv", ".avi" }));

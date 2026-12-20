@@ -144,6 +144,53 @@ Check("download resolves a real sample", svc.ResolveSample(ok.Name!) != null);
 Check("download refuses path traversal and other files", svc.ResolveSample("../state.json") == null && svc.ResolveSample("..\\x_SAMPLE.mkv") == null && svc.ResolveSample("state.json") == null);
 Check("a sample is never picked up by a library scan", !Scanner.Find(new[] { svc.CurrentSampleDir }, new HashSet<string> { ".mkv" }).Any());
 
+Console.WriteLine("\n== Default track and subtitles (settings -> engine, no redo)");
+{
+    string subFilm = Path.Combine(movies, "Delta Subs (2018).mkv");
+    string srt = Path.Combine(root, "d.srt"); File.WriteAllText(srt, "1\n00:00:01,000 --> 00:00:03,000\nHi\n");
+    var mk = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+    foreach (var x in new[] { "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=6:r=24", "-f", "lavfi", "-i", "sine=d=6", "-i", srt, "-map", "0:v", "-map", "1:a", "-map", "2",
+        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "flac", "-c:s", "srt", "-disposition:s:0", "default", subFilm }) mk.ArgumentList.Add(x);
+    using (var pm = Process.Start(mk)!) { pm.StandardError.ReadToEnd(); pm.WaitForExit(); }
+    string Flags(string f, string kind, string what)
+    {
+        var psi = new ProcessStartInfo("ffprobe") { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var x in new[] { "-v", "error", "-select_streams", kind, "-show_entries", "stream_disposition=" + what, "-of", "csv=p=0", f }) psi.ArgumentList.Add(x);
+        using var pq = Process.Start(psi)!; var o = pq.StandardOutput.ReadToEnd(); pq.WaitForExit();
+        return string.Join("|", o.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+    Check("test file: subtitle starts flagged default, Alpha's 2.0 is the default audio", Flags(subFilm, "s", "default") == "1" && Flags(a, "a", "default") == "1|0|0", Flags(subFilm, "s", "default") + " / " + Flags(a, "a", "default"));
+
+    cfg.AllLibraries = true; cfg.SimulationMode = true; cfg.DefaultAudio = "original"; cfg.DisableDefaultSubtitles = true; cfg.UseMkvPropEdit = true;
+    string hA = Hash(a), hG = Hash(c), hS = Hash(subFilm);
+    await scan.ExecuteAsync(new Progress<double>(), default);
+    Check("scheduled simulation: reports the corrections, changes nothing", Hash(a) == hA && Hash(subFilm) == hS && svc.LastSummary is { DryRun: true } sm && sm.Rows.Any(r => r.Label.StartsWith("Would correct default")), svc.LastSummary?.Lines.FirstOrDefault());
+
+    int scansBefore = fake.Scans;
+    cfg.SimulationMode = false;
+    await scan.ExecuteAsync(new Progress<double>(), default);
+    Check("Alpha (processed earlier): original is now the default audio, no redo", Flags(a, "a", "default") == "0|0|1" && AudioTracks(a) == 3, Flags(a, "a", "default"));
+    Check("subtitle film: subtitles no longer switch on by default", Flags(subFilm, "s", "default") == "0", Flags(subFilm, "s", "default"));
+    Check("stereo film without subtitles untouched", Hash(c) == hG);
+    Check("Jellyfin was asked to rescan because flags changed", fake.Scans == scansBefore + 1, $"{scansBefore} -> {fake.Scans}");
+    Check("last log counts the corrections", svc.LastSummary!.Rows.Any(r => r.Label.StartsWith("Default audio / subtitles corrected") && r.Count >= 2), string.Join(" | ", svc.LastSummary.Rows.Select(r => r.Count + " " + r.Label)));
+    string hA2 = Hash(a);
+    await scan.ExecuteAsync(new Progress<double>(), default);
+    Check("running again changes nothing", Hash(a) == hA2 && svc.LastSummary!.ChangedCount == 0);
+
+    ctl.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };   // the server supplies this
+    var env = (await ctl.GetEnvironment() as OkObjectResult)!.Value!;
+    var tool = env.GetType().GetProperty("MkvPropEdit")!.GetValue(env) as string;
+    Check("environment endpoint reports mkvpropedit (found in this container)", tool != null && File.Exists(tool), tool ?? "null");
+    cfg.UseMkvPropEdit = false;
+    var env2 = (await ctl.GetEnvironment() as OkObjectResult)!.Value!;
+    Check("switched off in settings: reported as not used", env2.GetType().GetProperty("MkvPropEdit")!.GetValue(env2) == null);
+    cfg.UseMkvPropEdit = true; cfg.DefaultAudio = "stereo"; cfg.DisableDefaultSubtitles = false;
+    await scan.ExecuteAsync(new Progress<double>(), default);
+    Check("settings back to 2.0: the flag moves back on its own", Flags(a, "a", "default") == "1|0|0", Flags(a, "a", "default"));
+    Check("(subtitles option off again never turns a flag back on by itself)", Flags(subFilm, "s", "default") == "0");
+}
+
 Console.WriteLine("\n== Errors");
 cfg.FfmpegPath = "definitely-not-ffmpeg";
 bool threw = false; try { await scan.ExecuteAsync(new Progress<double>(), default); } catch (InvalidOperationException) { threw = true; }

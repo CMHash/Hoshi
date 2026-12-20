@@ -2,14 +2,15 @@
 # Plugin manifest for JPRM (Jellyfin Plugin Repository Manager). Not needed for a manual install.
 name: "Hoshi"
 guid: "0ccaa91d-6593-4cd9-90fd-8e8f8ad29aeb"
-version: "1.0.0.0"
+version: "1.1.0.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Dialogue-friendly stereo audio for surround films, original audio kept."
 description: >
   Hoshi adds a dialogue-friendly Stereo 2.0 track (and optionally a 2.1 AC-3 track with the bass on its own
   channel) to videos whose main audio is surround, without ever discarding the original tracks. Five mix
-  profiles, a comparison-clip builder, mp4 to mkv remuxing, verification before any file is replaced, and an
+  profiles, a comparison-clip builder, mp4 to mkv remuxing, a choice of default audio track and subtitles-off-by-default,
+  verification before any file is replaced, and an
   LCARS-style dashboard with a nightly scheduled task.
 category: "General"
 owner: "you"
@@ -17,4 +18,8 @@ artifacts:
   - "Jellyfin.Plugin.Hoshi.dll"
   - "Hoshi.Core.dll"
 changelog: >
+  1.1.0.0: choose which audio track plays by default (Stereo 2.0, 2.1 or original) and switch subtitles off by default;
+  both are applied to files that were already processed, without a redo (in place with mkvpropedit when installed,
+  otherwise an ffmpeg stream copy). The dashboard now saves changed settings before Simulate / Run for real and shows
+  when settings are unsaved.
   1.0.0.0: first release, ported from hoshi.py.

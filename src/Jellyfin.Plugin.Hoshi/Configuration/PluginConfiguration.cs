@@ -14,6 +14,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Also build the 2.1 (AC-3) track for systems with a subwoofer.</summary>
     public bool Keep21Track { get; set; } = true;
 
+    /// <summary>Which audio track plays by default in files that hold Hoshi's tracks: stereo (the 2.0), stereo21 (the 2.1) or original.
+    /// Applied to new files and, without any redo, to files that were processed earlier.</summary>
+    public string DefaultAudio { get; set; } = "stereo";
+
+    /// <summary>Clear the "default" flag on subtitle tracks so subtitles do not switch on by themselves. The tracks stay in the file.</summary>
+    public bool DisableDefaultSubtitles { get; set; }
+
+    /// <summary>Only with DisableDefaultSubtitles: also switch off forced subtitle tracks (default and forced flags).</summary>
+    public bool AlsoDisableForcedSubtitles { get; set; }
+
     /// <summary>Keep the original file and write a separate "_stereo" copy instead of replacing it.</summary>
     public bool KeepOriginalFile { get; set; }
 
@@ -47,6 +57,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public string FfmpegPath { get; set; } = string.Empty;
 
     public string FfprobePath { get; set; } = string.Empty;
+
+    /// <summary>Edit default / forced flags of .mkv files in place with mkvpropedit when it is installed (fast, no copy).
+    /// Off, or not installed: Hoshi copies the file with ffmpeg instead.</summary>
+    public bool UseMkvPropEdit { get; set; } = true;
+
+    /// <summary>Empty = look for mkvpropedit on the PATH and in the usual install folders.</summary>
+    public string MkvPropEditPath { get; set; } = string.Empty;
 
     /// <summary>Empty = a file in Jellyfin's data folder. Point at ~/.convert_to_stereo_state.json to share the script's memory.</summary>
     public string StateFilePath { get; set; } = string.Empty;

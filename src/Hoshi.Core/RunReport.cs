@@ -77,7 +77,7 @@ public sealed class RunSummary
         s.RemuxNotes = r.NotesList();
         s.RenamedCount = r.RenamedCount();
         s.Errors = r.CountOf(FileStatus.Error);
-        s.ChangedCount = r.CountOf(FileStatus.Converted) + r.CountOf(FileStatus.Remuxed);
+        s.ChangedCount = r.CountOf(FileStatus.Converted) + r.CountOf(FileStatus.Remuxed) + r.CountOf(FileStatus.FlagsFixed);
         s.Attention = s.Errors + r.CountOf(FileStatus.NotRemuxed);
 
         var lines = s.Lines;
@@ -89,6 +89,7 @@ public sealed class RunSummary
             var done = new List<string>();
             if (r.CountOf(FileStatus.Converted) > 0) done.Add($"added new audio to {r.CountOf(FileStatus.Converted)}");
             if (r.CountOf(FileStatus.Remuxed) > 0) done.Add($"remuxed {r.CountOf(FileStatus.Remuxed)} to mkv");
+            if (r.CountOf(FileStatus.FlagsFixed) > 0) done.Add($"corrected default tracks on {r.CountOf(FileStatus.FlagsFixed)}");
             if (done.Count > 0)
             {
                 var sentence = string.Join(", ", done);
@@ -104,8 +105,10 @@ public sealed class RunSummary
         }
         Row(FileStatus.Converted, "gold", "Files processed (new audio added, original kept)");
         Row(FileStatus.Remuxed, "orange", "Remuxed to mkv (no audio change needed)");
+        Row(FileStatus.FlagsFixed, "orange", "Default audio / subtitles corrected (nothing re-encoded)");
         Row(FileStatus.WouldConvert, "violet", "Would process (simulation)");
         Row(FileStatus.WouldRemux, "violet", "Would remux to mkv (simulation)");
+        Row(FileStatus.WouldFixFlags, "violet", "Would correct default audio / subtitles (simulation)");
         Row(FileStatus.AlreadyStereo, "periwinkle", "Already nominal");
         Row(FileStatus.Skipped, "gold", "No signal (skipped)");
         Row(FileStatus.NotRemuxed, "gold", "Not remuxed (left untouched, see yellow alert)");

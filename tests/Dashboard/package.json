@@ -1,0 +1,7 @@
+{
+  "name": "hoshi-dashboard-test",
+  "private": true,
+  "description": "Loads the real configPage.html in a headless DOM against a mocked Jellyfin client.",
+  "scripts": { "test": "node dashboard.test.js ../../src/Jellyfin.Plugin.Hoshi/Configuration/configPage.html" },
+  "dependencies": { "jsdom": "^26.0.0" }
+}

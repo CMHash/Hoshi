@@ -59,7 +59,7 @@ public class HoshiController : ControllerBase
     public async Task<ActionResult> GetEnvironment()
     {
         var (ffmpeg, version) = await _service.DescribeToolsAsync(HttpContext.RequestAborted).ConfigureAwait(false);
-        return Ok(new { Ffmpeg = ffmpeg, Version = version, Found = version != null, SampleFolder = _service.CurrentSampleDir });
+        return Ok(new { Ffmpeg = ffmpeg, Version = version, Found = version != null, SampleFolder = _service.CurrentSampleDir, MkvPropEdit = _service.FlagToolPath });
     }
 
     /// <summary>Build the A-F comparison clip. Always answers 200 with Ok=false and an Error text on failure.</summary>

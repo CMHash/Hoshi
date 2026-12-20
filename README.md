@@ -5,7 +5,7 @@
 Hoshi adds dialogue-friendly stereo audio to surround-sound videos **without ever discarding the original audio**.
 For every video whose main audio track is surround (3+ channels), the file ends up with:
 
-1. **Stereo 2.0** (AAC 256k): new, first and default. For a stereo soundbar or TV.
+1. **Stereo 2.0** (AAC 256k): new, first and (by default) the track that plays. For a stereo soundbar or TV.
 2. **2.1** (AC-3 384k): new, optional. The same mix with the film's bass on its own channel, for systems with a subwoofer.
 3. **Your original track(s)**: copied untouched (5.1 / 7.1 / commentary / other languages).
 
@@ -16,12 +16,15 @@ This plugin is a port of `hoshi.py`; the two are interchangeable: files made by 
 
 ```bash
 ./scripts/package.sh                       # needs the .NET 10 SDK and internet access for NuGet
-sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.0.0.0
-sudo cp dist/Hoshi_1.0.0.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.0.0.0/
+sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.0.0
+sudo cp dist/Hoshi_1.1.0.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.0.0/
 sudo systemctl restart jellyfin
 ```
 
-Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.0.0.0\` and restart the service.
+Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.0.0\` and restart the service.
+
+**Upgrading from an earlier version:** delete the old `Hoshi_1.0.0.0` plugin folder first, so only one version is installed.
+Your settings are kept and the new ones start at their old behaviour.
 
 **Both DLLs are required** (`Jellyfin.Plugin.Hoshi.dll` is the plugin, `Hoshi.Core.dll` is the engine).
 
@@ -61,6 +64,31 @@ Open **Dashboard > Hoshi** (it appears in the admin sidebar; if not, **Dashboard
 | `nightmode` | Jellyfin's Nightmode Dialogue downmix: very clear voices, quiet music and effects, no compression. |
 | `balanced` | The mix of the earlier script versions (centre 0.6, fronts 0.45, surrounds 0.3, limiter only). |
 
+### Default audio track and subtitles
+
+Two settings control what a player picks by itself. They are stored as flags inside each file, so they apply to
+everyone who watches it (each Jellyfin user can still override them in their own playback profile).
+
+* **Default audio track**: *Stereo 2.0* (the default), *2.1* (for a subwoofer system) or the *Original* surround track.
+  A file without a 2.1 track uses the 2.0 when 2.1 is chosen.
+* **Do not switch subtitles on by default**: clears the "default" flag of subtitle tracks. The tracks stay in the file and
+  can still be chosen by hand. *Forced* subtitles (translations of foreign-language lines) are kept unless you tick
+  *Also switch off forced subtitles*. Users whose own Jellyfin profile says Subtitle mode = Always will still see subtitles.
+
+**No redo is needed.** Run for real (or the nightly task) corrects the flags of files that were processed earlier, and, for the
+subtitle setting, of stereo files Hoshi would otherwise leave alone. Nothing is re-encoded and no track changes. Simulate lists
+the files that would be corrected. How it is done:
+
+* If **mkvpropedit** (MKVToolNix) is installed, the flags of `.mkv` files are edited in place: about a second per file, no extra disk space.
+* Otherwise (or if mkvpropedit fails) Hoshi copies the file with ffmpeg into a temporary file, verifies it and moves it over
+  the original, exactly like a normal run. This needs free disk space and takes as long as copying the file.
+* In *keep original* mode, only files Hoshi made itself are corrected; other originals are never edited.
+
+### Saving settings
+
+*Simulate*, *Run for real* and *Redo* save any changed settings first, so a forgotten Save can no longer run with old
+settings. Edited-but-unsaved settings show a `Save settings *` button and a note. The nightly task always uses the saved settings.
+
 ### MP4 to MKV
 
 `.mp4`, `.m4v` and `.mov` files are remuxed to `.mkv` (no re-encoding) because mp4 cannot store track titles.
@@ -80,10 +108,12 @@ Hoshi also checks there is enough free disk space for the temporary copy, and ke
 ## Tests
 
 ```bash
-# 1. The engine against real ffmpeg and synthetic films (needs ffmpeg + ffprobe on PATH):
-dotnet run --project tests/Hoshi.Tests                       # 119 checks, including identity with hoshi.py
+# 1. The engine against real ffmpeg and synthetic films (needs ffmpeg + ffprobe on PATH; mkvpropedit is used if present):
+dotnet run --project tests/Hoshi.Tests                       # 207 checks, including identity with hoshi.py
 # 2. The plugin shell (real service, tasks and API controller) against fake Jellyfin services:
-dotnet run --project tests/JellyfinStubs                     # 41 checks
+dotnet run --project tests/JellyfinStubs                     # 53 checks
+# 3. The dashboard page (real HTML + script in a headless DOM, mocked Jellyfin client; needs Node):
+cd tests/Dashboard && npm install && npm test                # 20 checks
 ```
 
 `tests/ref/py_ref.json` holds the original script's filter graphs and ffmpeg commands (regenerate with

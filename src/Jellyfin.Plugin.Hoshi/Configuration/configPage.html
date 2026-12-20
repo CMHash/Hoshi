@@ -75,7 +75,8 @@
             <button type="button" class="btn alert" id="hCancel" disabled>Cancel</button>
             <label class="muted"><input type="checkbox" id="hRedo">Redo: rebuild the tracks Hoshi made earlier</label>
         </div>
-        <div class="muted">Simulate shows what would happen and changes nothing. Both buttons use the saved settings below.
+        <div class="muted">Simulate shows what would happen and changes nothing. Both buttons save any changed settings below first, then use them.
+            Changing the default audio track or the subtitle setting does not need Redo: Run for real corrects those flags directly (no re-encoding).
             The nightly task (Dashboard &gt; Scheduled Tasks) also runs as a simulation until you switch off Simulation mode.</div>
         <div class="row">
             <span id="hState" class="chip c-periwinkle">Standing by</span>
@@ -94,7 +95,7 @@
     </div>
 
     <!-- ===================== SETTINGS ===================== -->
-    <div class="panel">
+    <div class="panel" id="sPanel">
         <div class="ph"><div class="cap" style="background:var(--violet)">Settings</div><div class="bar" style="background:var(--orange)"></div><div class="end" style="background:var(--peri)"></div></div>
         <div class="grid">
             <label for="sProfile">Mix profile</label>
@@ -107,6 +108,20 @@
             <label>2.1 track</label>
             <div><label><input type="checkbox" id="sKeep21">Also build a 2.1 (AC-3) track with the film's bass on its own channel</label>
                 <div class="hint">For systems with a subwoofer. It adds about 400 MB per film and gives a plain 2.0 soundbar no benefit.</div></div>
+
+            <label for="sDefAudio">Default audio track</label>
+            <div><select id="sDefAudio">
+                    <option value="stereo">Stereo 2.0 (soundbar or TV)</option>
+                    <option value="stereo21">2.1 (system with a subwoofer)</option>
+                    <option value="original">Original surround track</option></select>
+                <div class="hint">The track a player picks by itself. It applies to new files and, with no redo, to files Hoshi processed earlier. A file without a 2.1 track uses the 2.0 instead.</div></div>
+
+            <label>Subtitles</label>
+            <div><label><input type="checkbox" id="sNoSubs">Do not switch subtitles on by default</label>
+                <div class="hint">Clears the "default" flag of subtitle tracks. The subtitles stay in the file and can still be chosen by hand. This applies to every video in the chosen libraries, including stereo files Hoshi would otherwise leave alone, so Simulate first.
+                    Users who set Subtitle mode to Always in their own Jellyfin profile will still see subtitles.</div>
+                <label style="margin-top:6px"><input type="checkbox" id="sNoForced">Also switch off forced subtitles</label>
+                <div class="hint">Forced tracks translate foreign-language lines in an otherwise English film. Leave this off unless you are sure.</div></div>
 
             <label>Original files</label>
             <div><label><input type="checkbox" id="sKeepOrig">Keep the original file and write a separate "_stereo" copy</label>
@@ -142,6 +157,11 @@
 
             <label for="sFfmpeg">ffmpeg / ffprobe</label>
             <div><input type="text" id="sFfmpeg" placeholder="empty = Jellyfin's own ffmpeg" style="margin-bottom:6px"><input type="text" id="sFfprobe" placeholder="empty = Jellyfin's own ffprobe"></div>
+
+            <label for="sMkvProp">mkvpropedit</label>
+            <div><label><input type="checkbox" id="sUseMkvProp">Use mkvpropedit for fast in-place flag changes when it is installed</label>
+                <input type="text" id="sMkvProp" placeholder="empty = find it automatically" style="margin-top:6px">
+                <div class="hint" id="sMkvHint"></div></div>
 
             <label for="sState">State file</label>
             <div><input type="text" id="sState" placeholder="empty = Jellyfin data folder"><div class="hint">Remembers processed files (path and size) as a second guard. You can point it at the Python script's ~/.convert_to_stereo_state.json to share its memory.</div></div>
@@ -183,7 +203,7 @@
 (function () {
     var PLUGIN_ID = '0ccaa91d-6593-4cd9-90fd-8e8f8ad29aeb';
     var page = document.querySelector('#HoshiPage');
-    var cfg = null, libs = [], profiles = [], timer = null, wasRunning = false, chosen = null, searchSeq = 0;
+    var cfg = null, libs = [], profiles = [], timer = null, wasRunning = false, chosen = null, searchSeq = 0, dirty = false;
 
     function $(id) { return page.querySelector('#' + id); }
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -304,9 +324,25 @@
         $('sRefresh').checked = cfg.RefreshLibraryAfterRun; $('sHead').value = cfg.FreeSpaceHeadroomGb;
         $('sFfmpeg').value = cfg.FfmpegPath; $('sFfprobe').value = cfg.FfprobePath; $('sState').value = cfg.StateFilePath;
         $('sSampleDir').value = cfg.SampleFolder; $('sSound').checked = cfg.DashboardSounds;
+        $('sDefAudio').value = cfg.DefaultAudio || 'stereo'; $('sNoSubs').checked = !!cfg.DisableDefaultSubtitles;
+        $('sNoForced').checked = !!cfg.AlsoDisableForcedSubtitles; $('sUseMkvProp').checked = cfg.UseMkvPropEdit !== false;
+        $('sMkvProp').value = cfg.MkvPropEditPath || '';
+        syncSubs();
         fillLibs();
+        setDirty(false);
     }
-    function save() {
+    function syncSubs() {
+        var on = $('sNoSubs').checked;
+        $('sNoForced').disabled = !on;
+        if (!on) $('sNoForced').checked = false;
+    }
+    // "Save settings *" and a note while the form differs from what is saved on the server.
+    function setDirty(v) {
+        dirty = v;
+        $('sSave').textContent = v ? 'Save settings *' : 'Save settings';
+        $('sSaved').textContent = v ? 'Unsaved changes. Simulate and Run for real will save them first.' : '';
+    }
+    function collect() {
         cfg.Profile = $('sProfile').value; cfg.DuckDepthDb = parseFloat($('sDuck').value) || 9;
         cfg.Keep21Track = $('sKeep21').checked; cfg.KeepOriginalFile = $('sKeepOrig').checked; cfg.RemuxToMkv = $('sRemux').checked;
         cfg.AllLibraries = $('sAll').checked; cfg.Workers = parseInt($('sWorkers').value, 10) || 1;
@@ -315,27 +351,44 @@
         cfg.FfmpegPath = $('sFfmpeg').value.trim(); cfg.FfprobePath = $('sFfprobe').value.trim(); cfg.StateFilePath = $('sState').value.trim();
         cfg.SampleFolder = $('sSampleDir').value.trim(); cfg.DashboardSounds = $('sSound').checked;
         cfg.SelectedLibraryIds = Array.prototype.filter.call($('sLibs').querySelectorAll('input'), function (c) { return c.checked; }).map(function (c) { return c.value; });
+        cfg.DefaultAudio = $('sDefAudio').value; cfg.DisableDefaultSubtitles = $('sNoSubs').checked;
+        cfg.AlsoDisableForcedSubtitles = $('sNoSubs').checked && $('sNoForced').checked;
+        cfg.UseMkvPropEdit = $('sUseMkvProp').checked; cfg.MkvPropEditPath = $('sMkvProp').value.trim();
+    }
+    function save() {
+        collect();
         Dashboard.showLoadingMsg();
         return ApiClient.updatePluginConfiguration(PLUGIN_ID, cfg).then(function (r) {
             Dashboard.processPluginConfigurationUpdateResult(r);
+            setDirty(false);
             $('sSaved').textContent = 'Saved.';
-            setTimeout(function () { $('sSaved').textContent = ''; }, 3000);
+            setTimeout(function () { if (!dirty) $('sSaved').textContent = ''; }, 3000);
             return loadEnv();
         });
     }
+    // The run buttons never use stale settings: anything changed on the page is saved first.
+    function ensureSaved() { return dirty ? save() : Promise.resolve(); }
 
     function loadEnv() {
         return api('GET', 'Hoshi/Environment').then(function (e) {
             $('hEnv').textContent = e.Found ? ('Hailing frequencies open. ' + e.Version + '  (' + e.Ffmpeg + ')') : ('RED ALERT: ffmpeg was not found at "' + e.Ffmpeg + '". Set the path under Settings.');
             $('mMsg').dataset.folder = e.SampleFolder || '';
+            $('sMkvHint').textContent = e.MkvPropEdit
+                ? ('Found: ' + e.MkvPropEdit + '. Default flags of .mkv files change in place in about a second.')
+                : 'Not found. Default flags are then changed by copying the file with ffmpeg: it works the same but takes longer and needs free disk space. Install MKVToolNix (mkvpropedit) to make it instant.';
         });
     }
 
     // ---------------------------------------------------------------- run buttons
     function start(dry) {
-        api('POST', 'Hoshi/Run', { DryRun: dry, Redo: $('hRedo').checked }).then(poll, function (r) {
-            if (r && r.status === 409) { Dashboard.alert('A run is already in progress.'); poll(); }
-            else Dashboard.alert('Unable to comply: the run could not be started.');
+        ensureSaved().then(function () {
+            return api('POST', 'Hoshi/Run', { DryRun: dry, Redo: $('hRedo').checked }).then(poll, function (r) {
+                if (r && r.status === 409) { Dashboard.alert('A run is already in progress.'); poll(); }
+                else Dashboard.alert('Unable to comply: the run could not be started.');
+            });
+        }, function () {
+            Dashboard.hideLoadingMsg();
+            Dashboard.alert('Unable to comply: the settings could not be saved, so the run was not started.');
         });
     }
 
@@ -390,12 +443,17 @@
 
     $('hSim').addEventListener('click', function () { start(true); });
     $('hRun').addEventListener('click', function () {
-        if (window.confirm('Run for real?\n\nHoshi will replace files in your libraries with verified copies that keep every original audio track. Simulating first is a good idea.')) start(false);
+        if (window.confirm('Run for real?\n\nHoshi will replace files in your libraries with verified copies that keep every original audio track, and will correct default audio / subtitle flags where your settings ask for it. Simulating first is a good idea.')) start(false);
     });
     $('hCancel').addEventListener('click', function () { api('POST', 'Hoshi/Cancel').then(poll); });
     $('sProfile').addEventListener('change', profileHint);
     $('sAll').addEventListener('change', syncLibs);
     $('sSave').addEventListener('click', save);
+    $('sNoSubs').addEventListener('change', syncSubs);
+    ['input', 'change'].forEach(function (ev) {
+        $('sPanel').addEventListener(ev, function () { setDirty(true); });
+    });
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
     $('mSearch').addEventListener('click', function () {
         var q = $('mQuery').value.trim(); if (!q) return; var seq = ++searchSeq;
         api('GET', 'Hoshi/Search?q=' + encodeURIComponent(q)).then(function (h) { if (seq === searchSeq) renderHits(h); });

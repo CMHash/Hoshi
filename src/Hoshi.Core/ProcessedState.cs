@@ -33,6 +33,16 @@ public sealed class ProcessedState
         }
     }
 
+    /// <summary>The mode recorded for this file (profile name or "remux"), or null when it is not remembered.</summary>
+    public string? ModeOf(string file)
+    {
+        lock (_l)
+        {
+            try { return _data.TryGetValue(file, out var e) && e.Size == new FileInfo(file).Length ? e.Mode : null; }
+            catch (IOException) { return null; }
+        }
+    }
+
     public void Record(string file, string mode)
     {
         lock (_l)

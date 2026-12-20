@@ -10,6 +10,8 @@ namespace Hoshi.Core;
 ///   6. verify the new file (tracks, layout, duration)
 ///   7. replace the original
 /// The original is only touched in step 7, after everything else has succeeded.
+/// Files that need nothing else but a different default audio track or subtitles that must not switch on by
+/// themselves get a flag-only correction (FixFlagsAsync): in place with mkvpropedit, or a stream copy with ffmpeg.
 /// </summary>
 public sealed class FileProcessor
 {
@@ -83,12 +85,18 @@ public sealed class FileProcessor
             return Done(FileStatus.Skipped, "cannot be read");
         }
 
+        // Subtitle flags only matter when the setting is on, so the extra ffprobe call is skipped otherwise.
+        var subs = _o.ClearDefaultSubtitles
+            ? await _probe.GetSubtitlesAsync(path, ct).ConfigureAwait(false) ?? new List<SubtitleStream>()
+            : new List<SubtitleStream>();
+
         // New mixes are always built from the first ORIGINAL track.
         var originals = info.Streams.Where(s => !s.Generated).ToList();
         var generated = info.Streams.Where(s => s.Generated).ToList();
         var src = originals.FirstOrDefault();
         bool already = info.Marker != null || generated.Count > 0 || (_state?.IsDone(path) ?? false);
         bool needsMix = src != null && src.Channels >= 3 && !(already && !_o.Redo);
+        var flagPlan = FlagPlanner.Plan(info.Streams, subs, _o);   // what the settings ask for, compared with what the file has
 
         if (!needsMix && !toMkv)
         {
@@ -102,6 +110,10 @@ public sealed class FileProcessor
                 _mon.Log("NO SIGNAL", "gold", $"Only generated tracks found: {name}");
                 return Done(FileStatus.Skipped, "only generated tracks");
             }
+            // Nothing to build: but the default audio / subtitle flags may still differ from the settings.
+            // In keep-original mode only files Hoshi itself made are edited; other originals stay untouched.
+            if (!flagPlan.IsEmpty && (already || !_o.KeepOriginalFile))
+                return await FixFlagsAsync(path, name, flagPlan, job, onProgress, ct).ConfigureAwait(false);
             _mon.Log("NOMINAL", "periwinkle", src.Channels < 3 ? $"Already stereo: {name}" : $"Already processed: {name}");
             return Done(FileStatus.AlreadyStereo);
         }
@@ -151,10 +163,12 @@ public sealed class FileProcessor
             {
                 string verb = already && _o.Redo ? "rebuild" : "add";
                 string tracks = _o.Keep21Track ? "2.0 + 2.1" : "2.0";
-                msg = $"({verb} {tracks}, keep original {Fmt.LayoutName(src!.Channels)}{(toMkv ? ", remux to mkv" : "")})";
+                string extra = (_o.DefaultAudio != DefaultAudioChoice.Stereo ? $", default audio: {DefaultAudioText(_o.DefaultAudio)}" : "")
+                             + (flagPlan.HasSubtitleChanges ? $", subtitles off by default on {flagPlan.SubtitleTracks} track(s)" : "");
+                msg = $"({verb} {tracks}, keep original {Fmt.LayoutName(src!.Channels)}{(toMkv ? ", remux to mkv" : "")}{extra})";
                 st = FileStatus.WouldConvert;
             }
-            else { msg = "(remux to mkv)"; st = FileStatus.WouldRemux; }
+            else { msg = "(remux to mkv" + (flagPlan.IsEmpty ? "" : ", " + flagPlan.Text) + ")"; st = FileStatus.WouldRemux; }
             _mon.Log("SIMULATED", "violet", $"{name}  {msg}");
             return Done(st, msg);
         }
@@ -175,8 +189,8 @@ public sealed class FileProcessor
         // 5. Run ffmpeg. "-progress pipe:1" makes it print key=value progress lines.
         List<string> cmd = mix
             ? CommandBuilder.BuildMix(path, temp, originals, profile, _o.DuckDepthDb, _o.Language, _o.Keep21Track,
-                                      plan.SubCodecs, plan.CoverVideoIndexes)
-            : CommandBuilder.BuildRemux(path, info.Streams, info.Marker, plan.SubCodecs, plan.CoverVideoIndexes);
+                                      plan.SubCodecs, plan.CoverVideoIndexes, _o.DefaultAudio, flagPlan)
+            : CommandBuilder.BuildRemux(path, info.Streams, info.Marker, plan.SubCodecs, plan.CoverVideoIndexes, flagPlan);
         cmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", temp });
 
         job.Temp = temp;
@@ -201,9 +215,8 @@ public sealed class FileProcessor
 
         // 6. Never replace the original unless the new file checks out.
         (bool ok, string why) = mix
-            ? await VerifyMixAsync(temp, originals.Count, _o.Keep21Track, duration, ct).ConfigureAwait(false)
-            : RemuxPlanner.Verify(await _probe.GetStreamSummaryAsync(temp, ct).ConfigureAwait(false), summary,
-                                  await _probe.GetDurationSecondsAsync(temp, ct).ConfigureAwait(false), duration);
+            ? await VerifyMixAsync(temp, originals.Count, _o.Keep21Track, duration, flagPlan, ct).ConfigureAwait(false)
+            : await VerifyRemuxAsync(temp, summary, duration, flagPlan, ct).ConfigureAwait(false);
         if (!ok)
         {
             Cleanup(job);
@@ -243,9 +256,20 @@ public sealed class FileProcessor
         return Done(mix ? FileStatus.Converted : FileStatus.Remuxed, null, final);
     }
 
+    private static string DefaultAudioText(DefaultAudioChoice c) => c switch
+    {
+        DefaultAudioChoice.Stereo21 => "2.1",
+        DefaultAudioChoice.Original => "original",
+        _ => "Stereo 2.0",
+    };
+
+    private static bool IsMkvPath(string path) => path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Sanity-check a finished file BEFORE the original is replaced: track layout (new 2.0,
-    /// optional 2.1, then every original) and a matching duration (catches truncated output).</summary>
-    private async Task<(bool, string)> VerifyMixAsync(string path, int nOriginals, bool want21, double? srcDuration, CancellationToken ct)
+    /// optional 2.1, then every original), a matching duration (catches truncated output) and, for mkv, that the
+    /// right track carries the default flag and the subtitles that had to be switched off are off.</summary>
+    private async Task<(bool, string)> VerifyMixAsync(string path, int nOriginals, bool want21, double? srcDuration,
+                                                      FlagPlan flagPlan, CancellationToken ct)
     {
         var info = await _probe.GetAudioInfoAsync(path, ct).ConfigureAwait(false);
         if (info is null) return (false, "the new file could not be read back");
@@ -255,7 +279,155 @@ public sealed class FileProcessor
             return (false, $"expected {nOriginals + nGen} audio tracks, found {st.Count}");
         if (st[0].Channels != 2 || (want21 && st[1].Channels != 3))
             return (false, "the new 2.0 / 2.1 tracks are not in the expected layout");
+        if (IsMkvPath(path))
+        {
+            int chosen = FlagPlanner.DefaultOutputIndex(_o.DefaultAudio, want21);
+            for (int i = 0; i < st.Count; i++)
+                if (st[i].IsDefault != (i == chosen))
+                    return (false, $"the default audio flag is not on the expected track (track {chosen + 1})");
+            var (okFlags, whyFlags) = await VerifySubtitleFlagsAsync(path, flagPlan, ct).ConfigureAwait(false);
+            if (!okFlags) return (false, whyFlags);
+        }
         var outDuration = await _probe.GetDurationSecondsAsync(path, ct).ConfigureAwait(false);
         return RemuxPlanner.DurationMatches(outDuration, srcDuration);
+    }
+
+    private async Task<(bool, string)> VerifyRemuxAsync(string path, List<StreamEntry>? srcSummary, double? srcDuration,
+                                                        FlagPlan flagPlan, CancellationToken ct)
+    {
+        var (ok, why) = RemuxPlanner.Verify(await _probe.GetStreamSummaryAsync(path, ct).ConfigureAwait(false), srcSummary,
+                                            await _probe.GetDurationSecondsAsync(path, ct).ConfigureAwait(false), srcDuration);
+        if (!ok) return (ok, why);
+        return await VerifyFlagsAsync(path, flagPlan, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(bool, string)> VerifySubtitleFlagsAsync(string path, FlagPlan plan, CancellationToken ct)
+    {
+        if (!plan.HasSubtitleChanges) return (true, "");
+        var subs = await _probe.GetSubtitlesAsync(path, ct).ConfigureAwait(false);
+        if (subs is null) return (false, "the new file's subtitle tracks could not be read back");
+        foreach (var c in plan.Subtitles)
+        {
+            if (c.Ordinal >= subs.Count) return (false, "a subtitle track is missing from the new file");
+            bool actual = c.Flag == "default" ? subs[c.Ordinal].Default : subs[c.Ordinal].Forced;
+            if (actual != c.Value) return (false, $"subtitle track {c.Ordinal + 1}: the {c.Flag} flag did not change");
+        }
+        return (true, "");
+    }
+
+    /// <summary>Every flag in the plan has the wanted value (audio default, subtitle default / forced).</summary>
+    private async Task<(bool, string)> VerifyFlagsAsync(string path, FlagPlan plan, CancellationToken ct)
+    {
+        if (plan.IsEmpty) return (true, "");
+        if (plan.HasAudioChanges)
+        {
+            var info = await _probe.GetAudioInfoAsync(path, ct).ConfigureAwait(false);
+            if (info is null) return (false, "the new file could not be read back");
+            foreach (var c in plan.Changes.Where(x => x.Kind == 'a'))
+                if (c.Ordinal >= info.Streams.Count || info.Streams[c.Ordinal].IsDefault != c.Value)
+                    return (false, $"audio track {c.Ordinal + 1}: the default flag did not change");
+        }
+        return await VerifySubtitleFlagsAsync(path, plan, ct).ConfigureAwait(false);
+    }
+
+    private string? SpaceProblem(string path, string dir)
+    {
+        long size = new FileInfo(path).Length;
+        var free = FreeBytes(dir);
+        if (free is long f && f < size + _o.FreeSpaceHeadroomBytes)
+            return $"not enough free disk space ({f / 1_000_000_000.0:F1} GB free, about {(size + _o.FreeSpaceHeadroomBytes) / 1_000_000_000.0:F1} GB needed)";
+        return null;
+    }
+
+    /// <summary>
+    /// Correct the default / forced flags of a file that needs nothing else. Two ways, both leave every
+    /// stream (audio, video, subtitles) untouched:
+    ///   - mkvpropedit, for .mkv/.webm: edits the track headers in place, about a second, no extra disk space;
+    ///   - ffmpeg stream copy into a temporary file, verified, then moved over the original (like a normal run).
+    /// If mkvpropedit fails or the flags did not stick, the ffmpeg copy is used instead.
+    /// </summary>
+    private async Task<FileResult> FixFlagsAsync(string path, string name, FlagPlan plan, Job job,
+                                                 Action<FfProgress>? onProgress, CancellationToken ct)
+    {
+        FileResult Done(FileStatus s, string? msg = null) => new(path, s, msg, path);
+
+        if (_o.DryRun)
+        {
+            _mon.Log("SIMULATED", "violet", $"{name}  (correct flags: {plan.Text})");
+            return Done(FileStatus.WouldFixFlags, $"(correct flags: {plan.Text})");
+        }
+        ct.ThrowIfCancellationRequested();
+        string? rememberedMode = _state?.ModeOf(path);   // the file's size changes, so its memory entry is re-recorded below
+
+        void Finish()
+        {
+            if (rememberedMode != null) _state?.Record(path, rememberedMode);
+            _mon.Log("COMPLETE", "orange", $"flags corrected: {name}  ({plan.Text})");
+        }
+
+        // Fast path: edit the mkv headers in place.
+        if (_tools.MkvPropEdit != null && FlagTools.IsMatroska(path))
+        {
+            string? why = null;
+            try
+            {
+                // Started edits are never interrupted by a cancel: it is over in about a second and a cut-off write could hurt.
+                var r = await Proc.RunAsync(_tools.MkvPropEdit, FlagTools.MkvPropEditArgs(path, plan), CancellationToken.None).ConfigureAwait(false);
+                if (r.ExitCode >= 2) why = (r.StdOut + r.StdErr).Trim().Split('\n').LastOrDefault()?.Trim() ?? "unknown error";
+                else
+                {
+                    var (ok, reason) = await VerifyFlagsAsync(path, plan, CancellationToken.None).ConfigureAwait(false);
+                    if (ok) { Finish(); return Done(FileStatus.FlagsFixed, plan.Text); }
+                    why = reason;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex) { why = ex.Message; }
+            _mon.Log("NOTE", "periwinkle", $"mkvpropedit could not finish {name} ({why}); copying with ffmpeg instead.");
+        }
+
+        // Slow path: stream copy with ffmpeg, verified before the original is replaced.
+        string dir = Path.GetDirectoryName(path) ?? ".";
+        string temp = Path.Combine(dir, Path.GetFileNameWithoutExtension(path) + "_tmp_stereo" + Path.GetExtension(path));
+        string? space = SpaceProblem(path, dir);
+        if (space != null)
+        {
+            _mon.Log("RED ALERT", "alert", $"Unable to comply. {name}: {space}");
+            return Done(FileStatus.Error, space);
+        }
+        var srcSummary = await _probe.GetStreamSummaryAsync(path, ct).ConfigureAwait(false);
+        double? duration = await _probe.GetDurationSecondsAsync(path, ct).ConfigureAwait(false);
+        var cmd = CommandBuilder.BuildFlagCopy(path, temp, plan);
+        cmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", temp });
+
+        job.Temp = temp;
+        int code; string stderr;
+        try { (code, stderr) = await FfmpegRunner.RunAsync(_tools.Ffmpeg, cmd, duration, onProgress, ct).ConfigureAwait(false); }
+        catch (System.ComponentModel.Win32Exception ex) { code = -1; stderr = ex.Message; }
+        if (code != 0)
+        {
+            Cleanup(job);
+            string last = stderr.Trim().Split('\n').LastOrDefault()?.Trim() ?? "unknown error";
+            _mon.Log("RED ALERT", "alert", $"ffmpeg failed while correcting flags on {name}: {last} Original left untouched.");
+            return Done(FileStatus.Error, "ffmpeg failed: " + last);
+        }
+
+        var (okCopy, whyCopy) = RemuxPlanner.Verify(await _probe.GetStreamSummaryAsync(temp, ct).ConfigureAwait(false), srcSummary,
+                                                    await _probe.GetDurationSecondsAsync(temp, ct).ConfigureAwait(false), duration);
+        if (okCopy && IsMkvPath(path)) (okCopy, whyCopy) = await VerifyFlagsAsync(temp, plan, ct).ConfigureAwait(false);
+        if (!okCopy)
+        {
+            Cleanup(job);
+            _mon.Log("RED ALERT", "alert", $"Verification failed for {name}: {whyCopy}. Original left untouched.");
+            return Done(FileStatus.Error, "verification failed: " + whyCopy);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(temp, File.GetUnixFileMode(path)); } catch { /* best effort */ }
+        }
+        File.Move(temp, path, overwrite: true);          // atomic rename over the original
+        job.CleanTemp = false;
+        Finish();
+        return Done(FileStatus.FlagsFixed, plan.Text);
     }
 }
