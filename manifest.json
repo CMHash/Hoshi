@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/CMHash/Hoshi/main/icon.png",
     "versions": [
       {
+        "version": "1.1.2.0",
+        "changelog": "Pick individual movies and episodes on the dashboard and run only those, once.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/CMHash/Hoshi/releases/download/v1.1.2.0/Hoshi_1.1.2.0.zip",
+        "checksum": "5658871b49de757e25da46ec68900de3",
+        "timestamp": "2026-12-22T05:10:00Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "Choose which audio track plays by default (Stereo 2.0, 2.1 or original) and switch subtitles off by default, applied to already-processed files without a redo. The dashboard saves changed settings before running.",
         "targetAbi": "12.0.0.0",
