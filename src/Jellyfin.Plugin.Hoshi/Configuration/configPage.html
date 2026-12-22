@@ -88,6 +88,25 @@
         <div class="log" id="hLog"><div class="muted">No activity yet.</div></div>
     </div>
 
+    <!-- ===================== PICKED FILES ===================== -->
+    <div class="panel">
+        <div class="ph"><div class="cap" style="background:var(--peri)">Pick files</div><div class="bar" style="background:var(--violet)"></div><div class="end" style="background:var(--gold)"></div></div>
+        <div class="muted">Run Hoshi once on just the movies or episodes you tick, with the settings below. Nothing is remembered for the nightly task.</div>
+        <div class="row">
+            <select id="pLib" style="max-width:240px"></select>
+            <input type="text" id="pQuery" placeholder="Filter by title or show" style="max-width:300px">
+            <button type="button" class="btn violet" id="pFind">Show</button>
+        </div>
+        <div class="hits" id="pHits"></div>
+        <div class="row"><span class="muted" id="pCount">0 files ticked</span>
+            <button type="button" class="btn alert" id="pClear">Clear ticks</button></div>
+        <div class="row">
+            <button type="button" class="btn ice" id="pSim" disabled>Simulate ticked</button>
+            <button type="button" class="btn" id="pRun" disabled>Run ticked for real</button>
+            <label class="muted"><input type="checkbox" id="pRedo">Redo: rebuild the tracks Hoshi made earlier</label>
+        </div>
+    </div>
+
     <!-- ===================== LAST LOG ===================== -->
     <div class="panel">
         <div class="ph"><div class="cap" style="background:var(--gold)">Hoshi's log</div><div class="bar" style="background:var(--peri)"></div><div class="end" style="background:var(--orange)"></div></div>
@@ -204,6 +223,7 @@
     var PLUGIN_ID = '0ccaa91d-6593-4cd9-90fd-8e8f8ad29aeb';
     var page = document.querySelector('#HoshiPage');
     var cfg = null, libs = [], profiles = [], timer = null, wasRunning = false, chosen = null, searchSeq = 0, dirty = false;
+    var picked = {}, running = false, listSeq = 0;
 
     function $(id) { return page.querySelector('#' + id); }
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -233,7 +253,7 @@
     // ---------------------------------------------------------------- rendering
     function renderLive(live) {
         $('hStardate').textContent = live.Stardate;
-        var running = live.Running;
+        running = live.Running; syncPicked();
         $('hSim').disabled = running; $('hRun').disabled = running; $('hCancel').disabled = !running;
         var st = $('hState');
         st.textContent = running ? (live.DryRun ? 'Simulating' : live.Mode === 'redo' ? 'Rebuilding' : 'Working') : 'Standing by';
@@ -379,10 +399,42 @@
         });
     }
 
+    // ---------------------------------------------------------------- picked files
+    function syncPicked() {
+        var n = Object.keys(picked).length;
+        $('pCount').textContent = n + (n === 1 ? ' file ticked' : ' files ticked');
+        $('pSim').disabled = $('pRun').disabled = running || !n;
+    }
+    function fillPickLibs() {
+        var s = $('pLib'), keep = s.value; clear(s);
+        libs.forEach(function (l) { var o = el('option', '', l.Name); o.value = l.Name; s.appendChild(o); });
+        if (keep) s.value = keep;
+    }
+    function listItems() {
+        var seq = ++listSeq, box = $('pHits'); clear(box); box.appendChild(el('div', 'muted', 'Scanning...'));
+        api('GET', 'Hoshi/Items?library=' + encodeURIComponent($('pLib').value) + '&q=' + encodeURIComponent($('pQuery').value.trim())).then(function (r) {
+            if (seq !== listSeq) return;
+            clear(box);
+            if (!r.Items.length) box.appendChild(el('div', 'muted', 'No matches.'));
+            r.Items.forEach(function (h) {
+                var row = el('label', 'hit'), c = el('input'); c.type = 'checkbox'; c.checked = !!picked[h.Path];
+                c.addEventListener('change', function () { if (c.checked) picked[h.Path] = true; else delete picked[h.Path]; syncPicked(); });
+                row.appendChild(c); row.appendChild(el('span', '', ' ' + h.Name)); box.appendChild(row);
+            });
+            if (r.Total > r.Items.length) box.appendChild(el('div', 'muted', 'Showing ' + r.Items.length + ' of ' + r.Total + '. Type in the filter to narrow the list.'));
+        }, function () { if (seq === listSeq) { clear(box); box.appendChild(el('div', 'muted', 'RED ALERT: the list could not be loaded.')); } });
+    }
+
     // ---------------------------------------------------------------- run buttons
-    function start(dry) {
+    function start(dry, files) {
         ensureSaved().then(function () {
-            return api('POST', 'Hoshi/Run', { DryRun: dry, Redo: $('hRedo').checked }).then(poll, function (r) {
+            var body = { DryRun: dry, Redo: $(files ? 'pRedo' : 'hRedo').checked };
+            if (files) body.Files = files;
+            return api('POST', 'Hoshi/Run', body).then(function () {
+                // A real run can rename files (mp4 to mkv), so the ticks are dropped.
+                if (files && !dry) { picked = {}; clear($('pHits')); syncPicked(); }
+                poll();
+            }, function (r) {
                 if (r && r.status === 409) { Dashboard.alert('A run is already in progress.'); poll(); }
                 else Dashboard.alert('Unable to comply: the run could not be started.');
             });
@@ -434,7 +486,7 @@
         Dashboard.showLoadingMsg();
         Promise.all([ApiClient.getPluginConfiguration(PLUGIN_ID), api('GET', 'Hoshi/Libraries'), api('GET', 'Hoshi/Profiles')]).then(function (r) {
             cfg = r[0]; libs = r[1]; profiles = r[2];
-            fillProfiles(); fillForm(); loadEnv(); loadSamples(); poll();
+            fillProfiles(); fillForm(); fillPickLibs(); loadEnv(); loadSamples(); poll();
             Dashboard.hideLoadingMsg();
         }, function () { Dashboard.hideLoadingMsg(); Dashboard.alert('Unable to comply: Hoshi could not load its settings.'); });
         if (!timer) timer = setInterval(poll, 1500);
@@ -444,6 +496,15 @@
     $('hSim').addEventListener('click', function () { start(true); });
     $('hRun').addEventListener('click', function () {
         if (window.confirm('Run for real?\n\nHoshi will replace files in your libraries with verified copies that keep every original audio track, and will correct default audio / subtitle flags where your settings ask for it. Simulating first is a good idea.')) start(false);
+    });
+    $('pFind').addEventListener('click', listItems);
+    $('pLib').addEventListener('change', listItems);
+    $('pQuery').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); listItems(); } });
+    $('pClear').addEventListener('click', function () { picked = {}; Array.prototype.forEach.call($('pHits').querySelectorAll('input'), function (c) { c.checked = false; }); syncPicked(); });
+    $('pSim').addEventListener('click', function () { start(true, Object.keys(picked)); });
+    $('pRun').addEventListener('click', function () {
+        var files = Object.keys(picked);
+        if (window.confirm('Run for real on ' + files.length + ' ticked file(s)?\n\nEach is replaced with a verified copy that keeps every original audio track, and default audio / subtitle flags are corrected where your settings ask.')) start(false, files);
     });
     $('hCancel').addEventListener('click', function () { api('POST', 'Hoshi/Cancel').then(poll); });
     $('sProfile').addEventListener('change', profileHint);

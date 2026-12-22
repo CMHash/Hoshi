@@ -16,12 +16,12 @@ This plugin is a port of `hoshi.py`; the two are interchangeable: files made by 
 
 ```bash
 ./scripts/package.sh                       # needs the .NET 10 SDK and internet access for NuGet
-sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.0.0
-sudo cp dist/Hoshi_1.1.0.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.0.0/
+sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.2.0
+sudo cp dist/Hoshi_1.1.2.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.2.0/
 sudo systemctl restart jellyfin
 ```
 
-Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.0.0\` and restart the service.
+Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.2.0\` and restart the service.
 
 **Upgrading from an earlier version:** delete the old `Hoshi_1.0.0.0` plugin folder first, so only one version is installed.
 Your settings are kept and the new ones start at their old behaviour.

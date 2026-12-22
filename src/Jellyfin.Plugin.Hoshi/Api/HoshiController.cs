@@ -11,6 +11,8 @@ public class RunRequest
 {
     public bool DryRun { get; set; }
     public bool Redo { get; set; }
+    /// <summary>Null: the libraries chosen in the settings. Otherwise only these files, this once.</summary>
+    public string[]? Files { get; set; }
 }
 
 public class SampleRequest
@@ -38,7 +40,10 @@ public class HoshiController : ControllerBase
     [HttpPost("Run")]
     public ActionResult Run([FromBody] RunRequest request)
     {
-        var (started, error) = _service.StartBackground(request.DryRun, request.Redo);
+        // A bad list must never fall back to a whole-library run.
+        if (request.Files != null && _service.CheckPicked(request.Files) is { } reason)
+            return BadRequest(new { Started = false, Error = reason });
+        var (started, error) = _service.StartBackground(request.DryRun, request.Redo, request.Files);
         return started ? Ok(new { Started = true }) : Conflict(new { Started = false, Error = error });
     }
 
@@ -51,6 +56,9 @@ public class HoshiController : ControllerBase
     [HttpGet("Profiles")]
     public ActionResult GetProfiles() =>
         Ok(Profiles.All.Select(p => new { p.Name, p.Label, p.Description, IsDefault = p.Name == Profiles.DefaultName }));
+
+    [HttpGet("Items")]
+    public ActionResult Items([FromQuery] string library, [FromQuery] string? q) => Ok(_service.ListItems(library, q));
 
     [HttpGet("Search")]
     public ActionResult Search([FromQuery] string q) => Ok(_service.Search(q));

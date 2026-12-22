@@ -7,9 +7,12 @@ public static class Scanner
         var cmp = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var found = new HashSet<string>(cmp);
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
-        foreach (var root in roots.Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r)))
+        // A root is a folder to scan, or a single picked file.
+        foreach (var root in roots.Where(r => !string.IsNullOrWhiteSpace(r)))
         {
-            foreach (var f in Directory.EnumerateFiles(root, "*", opts))
+            IEnumerable<string> candidates = File.Exists(root) ? new[] { root }
+                : Directory.Exists(root) ? Directory.EnumerateFiles(root, "*", opts) : Array.Empty<string>();
+            foreach (var f in candidates)
             {
                 if (!extensions.Contains(Path.GetExtension(f))) continue;
                 var stem = Path.GetFileNameWithoutExtension(f);

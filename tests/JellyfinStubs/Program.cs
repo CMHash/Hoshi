@@ -199,6 +199,20 @@ Check("and releases the run lock", !svc.IsRunning);
 cfg.FfmpegPath = "";
 Check("profiles endpoint lists five, one default", (ctl.GetProfiles() as OkObjectResult)!.Value is System.Collections.IEnumerable e && e.Cast<object>().Count() == 5);
 
+Console.WriteLine("\n== Picked files");
+string p1 = Path.Combine(movies, "Pick one.mkv"), p2 = Path.Combine(movies, "Pick two.mkv"), strayFile = Path.Combine(root, "outside.mkv");
+Make(p1, 6); Make(p2, 6); Make(strayFile, 6);
+string h2 = Hash(p2);
+fake.Items.Add(new BaseItem { Name = "Pick one", Path = p1 });
+var listed = svc.ListItems("Movies", "pick");
+Check("item list filters by library and text", listed.Total == 1 && listed.Items[0].Path == p1);
+Check("unknown library lists nothing", svc.ListItems("Nope", "").Total == 0);
+Check("file outside libraries refused", ctl.Run(new RunRequest { Files = new[] { p1, strayFile } }) is BadRequestObjectResult);
+Check("empty pick refused, no whole-library fallback", ctl.Run(new RunRequest { Files = Array.Empty<string>() }) is BadRequestObjectResult);
+Check("picked run starts", ctl.Run(new RunRequest { Files = new[] { p1 } }) is OkObjectResult);
+while (svc.IsRunning) await Task.Delay(100);
+Check("only the picked file changed", AudioTracks(p1) == 3 && Hash(p2) == h2);
+
 try { Directory.Delete(root, true); } catch { }
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

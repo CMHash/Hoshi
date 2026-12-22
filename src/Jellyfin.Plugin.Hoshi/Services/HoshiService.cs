@@ -13,6 +13,7 @@ namespace Jellyfin.Plugin.Hoshi.Services;
 
 public sealed record LibraryDto(string Id, string Name, string Type, string[] Locations);
 public sealed record SearchHit(string Name, int? Year, string Path);
+public sealed record ItemList(IReadOnlyList<SearchHit> Items, int Total);
 public sealed record SampleInfo(string Name, long Bytes, DateTime ModifiedUtc);
 
 /// <summary>
@@ -125,17 +126,44 @@ public sealed class HoshiService
             .ToList();
     }
 
+    /// <summary>Movies and episodes of one library (by name), filtered by title or folder text, for picking single files.</summary>
+    public ItemList ListItems(string library, string? term)
+    {
+        const int max = 200;
+        var lib = GetLibraries().FirstOrDefault(l => string.Equals(l.Name, library, StringComparison.Ordinal));
+        if (lib is null) return new ItemList(Array.Empty<SearchHit>(), 0);
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var roots = lib.Locations.Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => Path.GetFullPath(l).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).ToArray();
+        var extensions = HoshiOptions.ParseExtensions(Config.Extensions);
+        var t = term?.Trim() ?? "";
+        var hits = _library.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.MusicVideo, BaseItemKind.Video },
+                Recursive = true,
+            })
+            .Where(i => !string.IsNullOrEmpty(i.Path) && extensions.Contains(Path.GetExtension(i.Path)))
+            .Select(i => (Item: i, Root: roots.FirstOrDefault(r => i.Path.StartsWith(r, cmp))))
+            .Where(x => x.Root != null)
+            // Name shown is the path inside the library, so episodes carry their show and season.
+            .Select(x => new SearchHit(x.Item.Path.Substring(x.Root!.Length), x.Item.ProductionYear, x.Item.Path))
+            .Where(h => h.Name.Contains(t, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return new ItemList(hits.Take(max).ToList(), hits.Count);
+    }
+
     // ------------------------------------------------------------------ runs
 
     /// <summary>Start a run in the background (the dashboard buttons). Returns false if one is already running.</summary>
-    public (bool Started, string? Error) StartBackground(bool dryRun, bool redo)
+    public (bool Started, string? Error) StartBackground(bool dryRun, bool redo, IReadOnlyList<string>? files = null)
     {
         if (!_gate.Wait(0)) return (false, "A run is already in progress.");
         var cts = new CancellationTokenSource();
         _cts = cts;
         _ = Task.Run(async () =>
         {
-            try { await ExecuteLockedAsync(dryRun, redo, "dashboard", null, cts.Token).ConfigureAwait(false); }
+            try { await ExecuteLockedAsync(dryRun, redo, files is null ? "dashboard" : "dashboard (picked files)", null, cts.Token, files).ConfigureAwait(false); }
             catch (Exception ex) { _log.LogError(ex, "Hoshi run failed"); }
             finally { _cts = null; cts.Dispose(); _gate.Release(); }
         });
@@ -159,15 +187,23 @@ public sealed class HoshiService
         finally { _cts = null; _gate.Release(); }
     }
 
+    /// <summary>Null if every picked file may be processed, otherwise the reason.</summary>
+    public string? CheckPicked(IReadOnlyList<string> files)
+    {
+        if (files.Count == 0) return "No files were picked.";
+        var bad = files.FirstOrDefault(f => string.IsNullOrWhiteSpace(f) || !File.Exists(f) || !IsInsideLibraries(f));
+        return bad is null ? null : $"Not a file in your libraries: {bad}";
+    }
+
     public void Cancel() { try { _cts?.Cancel(); } catch (ObjectDisposedException) { } }
 
-    private async Task ExecuteLockedAsync(bool dryRun, bool redo, string trigger, IProgress<double>? progress, CancellationToken ct)
+    private async Task ExecuteLockedAsync(bool dryRun, bool redo, string trigger, IProgress<double>? progress, CancellationToken ct, IReadOnlyList<string>? files = null)
     {
         var cfg = Config;
         var options = BuildOptions(cfg, dryRun, redo);
         var tools = ResolveTools(cfg);
-        var roots = ResolveRoots(cfg);
-        _log.LogInformation("Hoshi: hailing frequencies open ({Trigger}, profile {Profile}, {Mode}, {Count} folder(s)).",
+        var roots = files ?? ResolveRoots(cfg);   // picked files replace the library folders for this run only
+        _log.LogInformation("Hoshi: hailing frequencies open ({Trigger}, profile {Profile}, {Mode}, {Count} path(s)).",
             trigger, options.Profile, dryRun ? "simulation" : redo ? "redo" : "live", roots.Count);
 
         var runner = new LibraryRunner(tools, options, new ProcessedState(StatePath(cfg)), Monitor);

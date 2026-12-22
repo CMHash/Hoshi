@@ -29,7 +29,8 @@ async function boot(overrides = {}, opts = {}) {
       ajax: async o => {
         const path = o.url.replace(/^\//, '');
         calls.push([o.type + ' ' + path, o.data ? JSON.parse(o.data) : undefined]);
-        if (path === 'Hoshi/Libraries') return [];
+        if (path === 'Hoshi/Libraries') return [{ Id: 'a1', Name: 'Movies', Type: 'movies', Locations: ['/m'] }];
+        if (path.startsWith('Hoshi/Items')) return { Items: [{ Name: '<b>A</b>.mkv', Path: '/m/a.mkv' }], Total: 1 };
         if (path === 'Hoshi/Profiles') return [{ Name: 'cinema', Label: 'cinema', Description: 'd', IsDefault: true }, { Name: 'clear', Label: 'clear', Description: 'd2', IsDefault: false }];
         if (path === 'Hoshi/Status') return { Live: { Stardate: '1.0', Running: false, DryRun: false, Mode: 'run', Percent: 0, Total: 0, Done: 0, Active: [], Log: [] }, Last: null };
         if (path === 'Hoshi/Environment') return { Ffmpeg: 'ffmpeg', Version: 'ffmpeg 6', Found: true, SampleFolder: '/s', MkvPropEdit: opts.noMkv ? null : '/usr/bin/mkvpropedit' };
@@ -108,6 +109,15 @@ const set = (w, el, v) => { if (el.type === 'checkbox') el.checked = v; else el.
   t = await boot();
   const ev2 = new t.w.Event('beforeunload', { cancelable: true }); t.w.dispatchEvent(ev2);
   ok('closing with nothing unsaved is not intercepted', ev2.defaultPrevented === false);
+
+  t = await boot();
+  ok('pick buttons disabled with nothing ticked', t.$('pRun').disabled === true);
+  t.$('pFind').click(); await tick(60);
+  t.$('pHits').querySelector('input').click();
+  ok('ticking enables the buttons; names shown as text', t.$('pRun').disabled === false && t.$('pHits').textContent.includes('<b>A</b>'));
+  t.calls.length = 0; t.$('pSim').click(); await tick(80);
+  const run = t.calls.find(c => c[0] === 'POST Hoshi/Run');
+  ok('Simulate ticked sends only those files', run && run[1].DryRun === true && run[1].Files.join() === '/m/a.mkv');
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
