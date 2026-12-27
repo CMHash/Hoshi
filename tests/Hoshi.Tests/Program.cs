@@ -119,10 +119,10 @@ if (File.Exists(refPath))
         string src = g.TryGetProperty("src", out var sr) ? sr.GetString()! : "[0:1]";
         double depth = g.TryGetProperty("depth", out var dp) ? dp.GetDouble() : 9.0;
         var r = FilterGraph.Build(prof, src, ch, prefix, depth, want21);
-        if (Norm(r.Graph) == Norm(g.GetProperty("graph").GetString()!)) gOk++;
+        if (Norm(r.Graph.Replace(FilterGraph.KeepTiming + ",", "")) == Norm(g.GetProperty("graph").GetString()!)) gOk++;
         else { gBad++; if (gBad <= 2) Console.WriteLine($"    graph differs: {prof.Name} ch={ch} 21={want21}\n     C#: {Norm(r.Graph)}\n     PY: {Norm(g.GetProperty("graph").GetString()!)}"); }
     }
-    Check($"all {gOk + gBad} filter graphs identical to hoshi.py", gBad == 0, $"{gBad} differ");
+    Check($"all {gOk + gBad} filter graphs identical to hoshi.py apart from KeepTiming", gBad == 0, $"{gBad} differ");
 
     int cOk = 0, cBad = 0;
     foreach (var c in doc.RootElement.GetProperty("cmds").EnumerateArray())
@@ -135,13 +135,63 @@ if (File.Exists(refPath))
         var cover = c.GetProperty("cover").EnumerateArray().Select(x => x.GetInt32()).ToList();
         var mine = CommandBuilder.BuildMix("in.mp4", c.GetProperty("out").GetString()!, originals, prof, 9.0, "eng", true, subs, cover);
         var py = c.GetProperty("cmd").EnumerateArray().Select(x => x.GetString()!).Skip(1).ToList();   // drop "ffmpeg"
-        bool same = mine.Count == py.Count && mine.Select(Norm).SequenceEqual(py.Select(Norm));
+        bool same = mine.Count == py.Count && mine.Select(a => Norm(a.Replace(FilterGraph.KeepTiming + ",", ""))).SequenceEqual(py.Select(Norm));
         if (same) cOk++; else { cBad++; if (cBad <= 2) Console.WriteLine($"    cmd differs: {prof.Name}\n     C#: {string.Join(' ', mine.Select(Norm))}\n     PY: {string.Join(' ', py.Select(Norm))}"); }
     }
-    Check($"all {cOk + cBad} mix command lines identical to hoshi.py", cBad == 0, $"{cBad} differ");
+    Check($"all {cOk + cBad} mix command lines identical to hoshi.py apart from KeepTiming", cBad == 0, $"{cBad} differ");
 }
 else Console.WriteLine($"  (skipped: {refPath} not found; run tests/ref/dump_reference.py first)");
 
+// ====================================================================
+Section("Sync: the new tracks keep the original's timing");
+{
+    var d = Dir("sync");
+    const int rate = 48000;
+    // Short clicks in the centre channel at 2, 6 and 10 s.
+    string clicks = "aevalsrc=0|0|0.5*(lt(abs(t-2)\\,0.005)+lt(abs(t-6)\\,0.005)+lt(abs(t-10)\\,0.005))|0|0|0:s=48000:d=12:c=5.1";
+    // Sample positions of the clicks in one audio track, placed on the timeline by its timestamps.
+    List<double> Clicks(string file, int track, int channels, int channel)
+    {
+        string raw = Path.Combine(d, "a.f32");
+        Exec("ffmpeg", "-y", "-v", "error", "-i", file, "-map", $"0:a:{track}", "-af", "aresample=async=1:min_hard_comp=0.01:first_pts=0", "-f", "f32le", raw);
+        var b = File.ReadAllBytes(raw);
+        var hits = new List<double>();
+        for (int i = 0; i < b.Length / (4 * channels); i++)
+            if (Math.Abs(BitConverter.ToSingle(b, 4 * (i * channels + channel))) > 0.1)
+            { hits.Add(i / (double)rate); i += rate; }
+        return hits;
+    }
+    var cases = new (string Name, string Offset, string Filter)[]
+    {
+        ("normal", "0", "anull"),
+        ("audio starts late", "0.5", "anull"),
+        ("one long gap", "0", "asetnsamples=1024,asetpts=PTS+gte(T\\,4)/TB"),
+        ("many small gaps", "0", "asetnsamples=1024,asetpts=PTS+0.05*(gte(T\\,3)+gte(T\\,4)+gte(T\\,5)+gte(T\\,7)+gte(T\\,8))/TB"),
+    };
+    foreach (var c in cases)
+    {
+        string src = Path.Combine(d, "src.mkv");
+        var made = Exec("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:d=12:r=24", "-itsoffset", c.Offset,
+                        "-f", "lavfi", "-i", clicks, "-map", "0:v", "-map", "1:a", "-af", c.Filter, "-c:v", "libx264", "-c:a", "pcm_f32le", src);
+        if (made.Code != 0) { Check($"sync source: {c.Name}", false, made.Err); continue; }
+        foreach (var p in Profiles.All)
+        {
+            string f = Path.Combine(d, "film.mkv");
+            File.Copy(src, f, true);
+            var res = await Run(f, o => o.Profile = p.Name);
+            var orig = res.Status == FileStatus.Converted ? Clicks(f, 2, 6, 2) : new();
+            foreach (var (label, track, ch) in new[] { ("2.0", 0, 2), ("2.1", 1, 3) })
+            {
+                var got = orig.Count == 3 ? Clicks(f, track, ch, 0) : new();
+                bool ok = got.Count == 3 && got.Zip(orig).All(x => Math.Abs(x.First - x.Second) < 0.02);
+                Check($"{c.Name}: {p.Name} {label} within 20 ms", ok,
+                      string.Join(", ", got.Zip(orig).Select(x => $"{(x.First - x.Second) * 1000:F0} ms")));
+            }
+        }
+    }
+}
+
+// ====================================================================
 // ====================================================================
 Section("Every profile x layout builds a graph ffmpeg accepts");
 {

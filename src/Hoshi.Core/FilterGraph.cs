@@ -9,6 +9,11 @@ public static class FilterGraph
 {
     public sealed record Result(string Graph, string Out20, string? Out21);
 
+    /// <summary>Turns the source timestamps into real samples (silence for a late start or a gap) before any
+    /// other filter. Needed because sidechaincompress (cinema, duck) counts its output time from zero.
+    /// min_hard_comp: the default (0.1 s) would let smaller gaps add up to 100 ms of drift.</summary>
+    public const string KeepTiming = "aresample=async=1:min_hard_comp=0.01:first_pts=0";
+
     public static Result Build(MixProfile p, string srcLabel, int ch, string prefix, double duckDepth, bool want21)
     {
         double C = p.Centre, F = p.Fronts, S = p.Surrounds, L = p.Lfe;
@@ -18,12 +23,13 @@ public static class FilterGraph
 
         // 1) Normalise whatever the source is into 5.1.
         string f51 = $"[{P}f51]";
+        string head = srcLabel + KeepTiming + ",";
         if (ch == 6)
-            g.Add($"{srcLabel}anull{f51}");
+            g.Add($"{head}anull{f51}");
         else if (ch == 8)
-            g.Add($"{srcLabel}pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4=0.707*c4+0.707*c6|c5=0.707*c5+0.707*c7{f51}");
+            g.Add($"{head}pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4=0.707*c4+0.707*c6|c5=0.707*c5+0.707*c7{f51}");
         else
-            g.Add($"{srcLabel}aformat=channel_layouts=5.1{f51}");
+            g.Add($"{head}aformat=channel_layouts=5.1{f51}");
 
         // 2) Fan the 5.1 signal out to everything that needs it.
         var names = new List<string>();

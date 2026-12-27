@@ -16,12 +16,12 @@ This plugin is a port of `hoshi.py`; the two are interchangeable: files made by 
 
 ```bash
 ./scripts/package.sh                       # needs the .NET 10 SDK and internet access for NuGet
-sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.2.0
-sudo cp dist/Hoshi_1.1.2.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.2.0/
+sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.3.0
+sudo cp dist/Hoshi_1.1.3.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.3.0/
 sudo systemctl restart jellyfin
 ```
 
-Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.2.0\` and restart the service.
+Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.3.0\` and restart the service.
 
 **Upgrading from an earlier version:** delete the old `Hoshi_1.0.0.0` plugin folder first, so only one version is installed.
 Your settings are kept and the new ones start at their old behaviour.
@@ -37,6 +37,9 @@ write there, or every file will fail with a permission error (the originals are 
 sudo setfacl -R -m u:jellyfin:rwX /path/to/your/media     # or add jellyfin to the group that owns the media
 sudo setfacl -R -d -m u:jellyfin:rwX /path/to/your/media   # so new files inherit it
 ```
+
+**Sync fix in 1.1.3.0:** earlier versions could put the `cinema` and `duck` tracks out of sync when the source audio
+started late or had timestamp gaps. Original tracks were not affected. After updating, run **Redo** once to rebuild.
 
 ## Using it
 
@@ -109,11 +112,11 @@ Hoshi also checks there is enough free disk space for the temporary copy, and ke
 
 ```bash
 # 1. The engine against real ffmpeg and synthetic films (needs ffmpeg + ffprobe on PATH; mkvpropedit is used if present):
-dotnet run --project tests/Hoshi.Tests                       # 207 checks, including identity with hoshi.py
+dotnet run --project tests/Hoshi.Tests                       # 247 checks, including identity with hoshi.py
 # 2. The plugin shell (real service, tasks and API controller) against fake Jellyfin services:
-dotnet run --project tests/JellyfinStubs                     # 53 checks
+dotnet run --project tests/JellyfinStubs                     # 59 checks
 # 3. The dashboard page (real HTML + script in a headless DOM, mocked Jellyfin client; needs Node):
-cd tests/Dashboard && npm install && npm test                # 20 checks
+cd tests/Dashboard && npm install && npm test                # 23 checks
 ```
 
 `tests/ref/py_ref.json` holds the original script's filter graphs and ffmpeg commands (regenerate with

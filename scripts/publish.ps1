@@ -3,13 +3,11 @@
 # Safe to run again if a step fails.
 param(
     [string]$Repo = "C:\Users\Chad\Desktop\stereo_project\Hoshi Plugin\Hoshi-repo",
-    [string]$Version = "1.1.2.0",
-    [string]$Changelog = "Pick individual movies and episodes on the dashboard and run only those, once."
+    [string]$Version = "1.1.3.0",
+    [string]$Changelog = "Fix: cinema and duck tracks could lose sync. Run Redo on files made with them."
 )
 $ErrorActionPreference = "Stop"
 $source = Split-Path $PSScriptRoot -Parent
-# Unpacked straight into the git folder: use that folder, wherever it is.
-if (Test-Path (Join-Path $source ".git")) { $Repo = $source }
 $tag = "v$Version"
 $zipName = "Hoshi_$Version.zip"
 $url = "https://github.com/CMHash/Hoshi/releases/download/$tag/$zipName"

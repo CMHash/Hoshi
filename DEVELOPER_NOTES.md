@@ -37,6 +37,8 @@ tests/JellyfinStubs/            Compiles the real shell sources against stubs of
 
 ## Deliberate differences from hoshi.py
 
+* **Timing** (`FilterGraph.KeepTiming`): the source is resampled onto its timestamps first. `sidechaincompress` restarts
+  them at zero, so never add a filter before this one. hoshi.py does not have this fix yet.
 * **2.1 track is optional** (setting; default on). Verification, dispositions and metadata indexes adapt to it.
 * **Free-space check** before building the temporary copy (notes item 8 of the script's future ideas).
 * **Replace order**: same-name replacement is an atomic rename over the original; for mp4 -> mkv the new file is moved into
