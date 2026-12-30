@@ -73,9 +73,11 @@
             <button type="button" class="btn ice" id="hSim">Simulate</button>
             <button type="button" class="btn" id="hRun">Run for real</button>
             <button type="button" class="btn alert" id="hCancel" disabled>Cancel</button>
-            <label class="muted"><input type="checkbox" id="hRedo">Redo: rebuild the tracks Hoshi made earlier</label>
+            <label class="muted"><input type="checkbox" id="hRedo">Redo: rebuild out-of-date Hoshi tracks</label>
+            <label class="muted"><input type="checkbox" id="hForce">Force: with Redo, rebuild up-to-date files too</label>
         </div>
         <div class="muted">Simulate shows what would happen and changes nothing. Both buttons save any changed settings below first, then use them.
+            Redo skips files already built with the current profile and settings, so after a power cut or Cancel just run it again. If a forced run is interrupted, tick Force again to carry on.
             Changing the default audio track or the subtitle setting does not need Redo: Run for real corrects those flags directly (no re-encoding).
             The nightly task (Dashboard &gt; Scheduled Tasks) also runs as a simulation until you switch off Simulation mode.</div>
         <div class="row">
@@ -103,7 +105,8 @@
         <div class="row">
             <button type="button" class="btn ice" id="pSim" disabled>Simulate ticked</button>
             <button type="button" class="btn" id="pRun" disabled>Run ticked for real</button>
-            <label class="muted"><input type="checkbox" id="pRedo">Redo: rebuild the tracks Hoshi made earlier</label>
+            <label class="muted"><input type="checkbox" id="pRedo">Redo: rebuild out-of-date Hoshi tracks</label>
+            <label class="muted"><input type="checkbox" id="pForce">Force: with Redo, rebuild up-to-date files too</label>
         </div>
     </div>
 
@@ -428,7 +431,7 @@
     // ---------------------------------------------------------------- run buttons
     function start(dry, files) {
         ensureSaved().then(function () {
-            var body = { DryRun: dry, Redo: $(files ? 'pRedo' : 'hRedo').checked };
+            var body = { DryRun: dry, Redo: $(files ? 'pRedo' : 'hRedo').checked, Force: $(files ? 'pForce' : 'hForce').checked };
             if (files) body.Files = files;
             return api('POST', 'Hoshi/Run', body).then(function () {
                 // A real run can rename files (mp4 to mkv), so the ticks are dropped.

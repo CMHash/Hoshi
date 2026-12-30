@@ -60,6 +60,8 @@ public static class CommandBuilder
             if (outMkv) cmd.AddRange(new[] { "-default_mode", "passthrough" });   // do not let the mkv muxer re-mark one
         }
         cmd.AddRange(new[] { "-metadata", $"{MediaProbe.MarkerTag}={profile.Name}" });
+        var stamp = new BuildStamp(BuildStamp.CurrentVersion, profile.Name, duckDepth, want21, DateTime.UtcNow);
+        cmd.AddRange(new[] { "-metadata", $"{BuildStamp.Tag}={stamp}" });
         if (RemuxPlanner.Mp4Like.Contains(Path.GetExtension(outPath)))
             cmd.AddRange(new[] { "-movflags", "+use_metadata_tags" });  // lets mp4 keep custom tags
         return cmd;

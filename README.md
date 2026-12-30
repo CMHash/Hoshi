@@ -16,12 +16,12 @@ This plugin is a port of `hoshi.py`; the two are interchangeable: files made by 
 
 ```bash
 ./scripts/package.sh                       # needs the .NET 10 SDK and internet access for NuGet
-sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.3.0
-sudo cp dist/Hoshi_1.1.3.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.3.0/
+sudo mkdir -p /var/lib/jellyfin/plugins/Hoshi_1.1.4.0
+sudo cp dist/Hoshi_1.1.4.0/*.dll /var/lib/jellyfin/plugins/Hoshi_1.1.4.0/
 sudo systemctl restart jellyfin
 ```
 
-Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.3.0\` and restart the service.
+Windows: copy the two DLLs into `%ProgramData%\Jellyfin\Server\plugins\Hoshi_1.1.4.0\` and restart the service.
 
 **Upgrading from an earlier version:** delete the old `Hoshi_1.0.0.0` plugin folder first, so only one version is installed.
 Your settings are kept and the new ones start at their old behaviour.
@@ -47,7 +47,10 @@ Open **Dashboard > Hoshi** (it appears in the admin sidebar; if not, **Dashboard
 
 * **Simulate** shows what would happen and changes nothing. **Run for real** does it. **Cancel** stops cleanly:
   the current file is left as it was and its temporary copy is removed.
-* **Redo** rebuilds the tracks Hoshi made earlier (after choosing another profile). The original tracks are never touched.
+* **Redo** rebuilds Hoshi's tracks that are out of date: another profile, duck depth or 2.1 setting, or an older mix
+  version. Each new file records what built it, so an interrupted Redo carries on when you run it again. Cinema and duck
+  files made before 1.1.4.0 carry no record and are rebuilt once. **Force** also rebuilds up-to-date files. The original
+  tracks are never touched.
 * **Scheduled Tasks > Hoshi** has a nightly scan at 03:00 and a separate "redo" task with no schedule.
   **The nightly scan only simulates until you switch off *Simulation mode*** in the settings: read Hoshi's log
   after the first night, then switch it off.

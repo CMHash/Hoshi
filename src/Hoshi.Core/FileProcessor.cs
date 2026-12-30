@@ -95,7 +95,26 @@ public sealed class FileProcessor
         var generated = info.Streams.Where(s => s.Generated).ToList();
         var src = originals.FirstOrDefault();
         bool already = info.Marker != null || generated.Count > 0 || (_state?.IsDone(path) ?? false);
-        bool needsMix = src != null && src.Channels >= 3 && !(already && !_o.Redo);
+        // Keep-original mode: the Hoshi tracks of "film" live in "film_stereo", so that copy decides what is left to do.
+        string stemIn = Path.GetFileNameWithoutExtension(path);
+        string dirIn = Path.GetDirectoryName(path) ?? ".";
+        bool isCopy = _o.KeepOriginalFile && already && stemIn.EndsWith("_stereo", StringComparison.Ordinal);
+        bool hasOriginal = isCopy && _o.Extensions.Any(e => File.Exists(Path.Combine(dirIn, stemIn[..^"_stereo".Length] + e)));
+        AudioInfo? copy = null;
+        if (_o.KeepOriginalFile && !isCopy)
+        {
+            string copyPath = Path.Combine(dirIn, stemIn + "_stereo" + (toMkv ? ".mkv" : Path.GetExtension(path)));
+            if (File.Exists(copyPath)) copy = await _probe.GetAudioInfoAsync(copyPath, ct).ConfigureAwait(false);
+            if (copy?.Marker == null) copy = null;
+        }
+        bool done = already || copy != null;
+        bool needsMix = src != null && src.Channels >= 3 && !hasOriginal
+                        && (!done || (_o.Redo && !BuildStamp.IsCurrent(copy ?? info, _o)));
+        if (copy != null && !needsMix)
+        {
+            _mon.Log("NOMINAL", "periwinkle", $"Already processed: {name}");
+            return Done(FileStatus.AlreadyStereo);
+        }
         var flagPlan = FlagPlanner.Plan(info.Streams, subs, _o);   // what the settings ask for, compared with what the file has
 
         if (!needsMix && !toMkv)
@@ -129,7 +148,10 @@ public sealed class FileProcessor
         string temp, final;
         if (_o.KeepOriginalFile)
         {
-            temp = final = Path.Combine(dir, stem + (mix ? "_stereo" : "") + outSuffix);
+            // Built under a temporary name, so a power cut never leaves a half-written file that looks finished.
+            // A "_stereo" copy whose original is gone is rebuilt in place.
+            final = Path.Combine(dir, stem + (mix && !isCopy ? "_stereo" : "") + outSuffix);
+            temp = Path.Combine(dir, Path.GetFileNameWithoutExtension(final) + "_tmp_stereo" + outSuffix);
         }
         else
         {
@@ -161,7 +183,7 @@ public sealed class FileProcessor
             string msg; FileStatus st;
             if (mix)
             {
-                string verb = already && _o.Redo ? "rebuild" : "add";
+                string verb = done && _o.Redo ? "rebuild" : "add";
                 string tracks = _o.Keep21Track ? "2.0 + 2.1" : "2.0";
                 string extra = (_o.DefaultAudio != DefaultAudioChoice.Stereo ? $", default audio: {DefaultAudioText(_o.DefaultAudio)}" : "")
                              + (flagPlan.HasSubtitleChanges ? $", subtitles off by default on {flagPlan.SubtitleTracks} track(s)" : "");
@@ -247,6 +269,7 @@ public sealed class FileProcessor
                 }
             }
         }
+        else File.Move(temp, final, overwrite: true);
         job.CleanTemp = false;
 
         _state?.Record(final, mix ? profile.Name : "remux");
@@ -274,6 +297,7 @@ public sealed class FileProcessor
         var info = await _probe.GetAudioInfoAsync(path, ct).ConfigureAwait(false);
         if (info is null) return (false, "the new file could not be read back");
         var st = info.Streams;
+        if (BuildStamp.Parse(info.Build) is null) return (false, "the build tag is missing from the new file");
         int nGen = want21 ? 2 : 1;
         if (st.Count != nOriginals + nGen)
             return (false, $"expected {nOriginals + nGen} audio tracks, found {st.Count}");

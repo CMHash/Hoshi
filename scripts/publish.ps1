@@ -3,8 +3,8 @@
 # Safe to run again if a step fails.
 param(
     [string]$Repo = "C:\Users\Chad\Desktop\stereo_project\Hoshi Plugin\Hoshi-repo",
-    [string]$Version = "1.1.3.0",
-    [string]$Changelog = "Fix: cinema and duck tracks could lose sync. Run Redo on files made with them."
+    [string]$Version = "1.1.4.0",
+    [string]$Changelog = "Redo now resumes after a power cut or cancel and only rebuilds out-of-date files. New Force option."
 )
 $ErrorActionPreference = "Stop"
 $source = Split-Path $PSScriptRoot -Parent

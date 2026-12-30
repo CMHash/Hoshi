@@ -9,7 +9,7 @@ public sealed record AudioStream(int Index, int Channels, string? Language, stri
     public AudioStream AsGenerated() => this with { Generated = true };
 }
 
-public sealed record AudioInfo(IReadOnlyList<AudioStream> Streams, string? Marker);
+public sealed record AudioInfo(IReadOnlyList<AudioStream> Streams, string? Marker, string? Build = null);
 
 /// <summary>Any stream of a file (used by the mp4 -> mkv remux planner).</summary>
 public sealed record StreamEntry(int Index, string Type, string Codec, bool AttachedPic);
@@ -51,6 +51,8 @@ public sealed class HoshiOptions
     public bool DryRun { get; set; }
     /// <summary>Rebuild the generated tracks on files that were already processed.</summary>
     public bool Redo { get; set; }
+    /// <summary>Forced redo: also rebuild up-to-date files that were built before this moment.</summary>
+    public DateTime? RebuildBefore { get; set; }
     public int Workers { get; set; } = 1;
     public string Language { get; set; } = "eng";
     public HashSet<string> Extensions { get; set; } = new(DefaultExtensions, StringComparer.OrdinalIgnoreCase);

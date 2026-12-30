@@ -120,3 +120,9 @@ Verified (see `tests/`):
 * Skip files that are being played right now (check active sessions).
 * Check the new audio is not silent (measure level) before replacing.
 * A per-item "build comparison clip" action in the Jellyfin item menu (needs the File Transformation plugin to inject UI).
+
+## Resumable Redo (1.1.4.0)
+
+`BuildStamp` (tag `HOSHI_BUILD`) records mix version, profile, duck depth, 2.1 and build time inside each file.
+When a fix changes how the audio sounds, raise `BuildStamp.CurrentVersion` and return that number from
+`RequiredVersion` for the affected profiles only, so Redo rebuilds just those.

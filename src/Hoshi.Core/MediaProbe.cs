@@ -90,11 +90,12 @@ public sealed class MediaProbe
             }
         }
 
-        string? marker = null;
+        string? marker = null, build = null;
         if (doc.RootElement.TryGetProperty("format", out var fmt))
         {
             var ft = Tags(fmt);
             if (ft.TryGetValue(MarkerTag.ToLowerInvariant(), out var mv) && !string.IsNullOrEmpty(mv)) marker = mv;
+            if (ft.TryGetValue(BuildStamp.Tag.ToLowerInvariant(), out var bv)) build = bv;
         }
 
         // mp4/mov can't keep per-track tags or titles, so fall back on our fixed layout:
@@ -105,7 +106,7 @@ public sealed class MediaProbe
             streams[0] = streams[0].AsGenerated();
             streams[1] = streams[1].AsGenerated();
         }
-        return new AudioInfo(streams, marker);
+        return new AudioInfo(streams, marker, build);
     }
 
     /// <summary>All streams as (index, type, codec, attached_pic). Null if the file cannot be probed.</summary>

@@ -135,6 +135,8 @@ if (File.Exists(refPath))
         var cover = c.GetProperty("cover").EnumerateArray().Select(x => x.GetInt32()).ToList();
         var mine = CommandBuilder.BuildMix("in.mp4", c.GetProperty("out").GetString()!, originals, prof, 9.0, "eng", true, subs, cover);
         var py = c.GetProperty("cmd").EnumerateArray().Select(x => x.GetString()!).Skip(1).ToList();   // drop "ffmpeg"
+        int tag = mine.FindIndex(a => a.StartsWith(BuildStamp.Tag + "="));
+        if (tag > 0) mine = mine.Where((_, i) => i != tag && i != tag - 1).ToList();   // the stamp is new in the C# version
         bool same = mine.Count == py.Count && mine.Select(a => Norm(a.Replace(FilterGraph.KeepTiming + ",", ""))).SequenceEqual(py.Select(Norm));
         if (same) cOk++; else { cBad++; if (cBad <= 2) Console.WriteLine($"    cmd differs: {prof.Name}\n     C#: {string.Join(' ', mine.Select(Norm))}\n     PY: {string.Join(' ', py.Select(Norm))}"); }
     }
@@ -251,6 +253,52 @@ Section("5.1 mkv: new tracks, order, defaults, original untouched");
     Check("redo keeps exactly 3 tracks", info2.Streams.Count == 3, info2.Streams.Count.ToString());
     Check("redo switched profile (marker + titles)", info2.Marker == "clear" && info2.Streams[0].Title == "Stereo 2.0 - clear dialogue", info2.Marker + " " + info2.Streams[0].Title);
     Check("redo left the original bit-identical", Md5(f, "0:a:2") == h1 && h1 == origMd5);
+}
+
+// ====================================================================
+Section("Redo resumes: build stamp, force, keep-original");
+{
+    var d = Dir("stamp");
+    string f = MakeSource(Path.Combine(d, "film.mkv"), 6);
+    await Run(f);
+    Check("new file carries a stamp", BuildStamp.Parse((await Audio(f)).Build)?.Profile == "cinema");
+    async Task<FileStatus> Redo(Action<HoshiOptions>? more = null) => (await Run(f, o => { o.Redo = true; more?.Invoke(o); })).Status;
+    Check("redo skips an up-to-date file", await Redo() == FileStatus.AlreadyStereo);
+    Check("new duck depth rebuilds", await Redo(o => o.DuckDepthDb = 12) == FileStatus.Converted);
+    Check("then skips", await Redo(o => o.DuckDepthDb = 12) == FileStatus.AlreadyStereo);
+    var cut = DateTime.UtcNow;
+    Check("force rebuilds", await Redo(o => { o.DuckDepthDb = 12; o.RebuildBefore = cut; }) == FileStatus.Converted);
+    Check("resumed force skips it", await Redo(o => { o.DuckDepthDb = 12; o.RebuildBefore = cut; }) == FileStatus.AlreadyStereo);
+    foreach (var (prof, want) in new[] { ("clear", FileStatus.AlreadyStereo), ("cinema", FileStatus.Converted) })
+    {
+        await Run(f, o => { o.Redo = true; o.Profile = prof; o.RebuildBefore = DateTime.UtcNow; });
+        var old = Path.Combine(d, "old.mkv");
+        Exec("ffmpeg", "-y", "-v", "error", "-i", f, "-map", "0", "-c", "copy", "-metadata", "HOSHI_BUILD=", old);
+        File.Move(old, f, true);
+        Check($"unstamped {prof} file: {want}", await Redo(o => o.Profile = prof) == want);
+    }
+    var mp4 = MakeSource(Path.Combine(Dir("stampmp4"), "m.mp4"), 6);
+    var r = await Run(mp4, o => o.RemuxToMkv = false);
+    Check("mp4 keeps the stamp", BuildStamp.Parse((await Audio(r.FinalPath!)).Build) != null);
+
+    var k = Dir("stampkeep");
+    string src = MakeSource(Path.Combine(k, "k.mkv"), 6), copy = Path.Combine(k, "k_stereo.mkv");
+    void Keep(HoshiOptions o) { o.KeepOriginalFile = true; }
+    var h = Md5(src, "0:a:0");
+    await Run(src, Keep);
+    Check("keep: copy made", File.Exists(copy));
+    Check("keep: second run does nothing", (await Run(src, Keep)).Status == FileStatus.AlreadyStereo);
+    Check("keep: redo skips current copy", (await Run(src, o => { Keep(o); o.Redo = true; })).Status == FileStatus.AlreadyStereo);
+    await Run(copy, o => { Keep(o); o.Redo = true; o.Profile = "clear"; });
+    Check("keep: no _stereo_stereo", !File.Exists(Path.Combine(k, "k_stereo_stereo.mkv")));
+    await Run(src, o => { Keep(o); o.Redo = true; o.Profile = "clear"; });
+    Check("keep: redo updates the copy", (await Audio(copy)).Marker == "clear" && Md5(src, "0:a:0") == h && !Leftovers(k).Any());
+
+    var mem = Path.Combine(d, "force.txt");
+    var first = ForceRedo.Begin(mem, true);
+    Check("force start time is remembered", ForceRedo.Begin(mem, true) == first);
+    ForceRedo.Complete(mem);
+    Check("and cleared when finished", !File.Exists(mem));
 }
 
 // ====================================================================
@@ -450,7 +498,7 @@ Section("Whole-library run, scanner, sample clip, state file");
     Check("second run does nothing new", second.Rows.All(r => r.Label.StartsWith("Already")) , string.Join("; ", second.Rows.Select(r => r.Count + " " + r.Label)));
 
     var dryMon = new RunMonitor();
-    var dry = await new LibraryRunner(tools, new HoshiOptions { DryRun = true, Redo = true }, st, dryMon).RunAsync(new[] { d }, "test", default);
+    var dry = await new LibraryRunner(tools, new HoshiOptions { DryRun = true, Redo = true, Profile = "clear" }, st, dryMon).RunAsync(new[] { d }, "test", default);
     Check("dry-run redo reports WouldConvert and changes nothing", dry.DryRun && dry.Rows.Any(r => r.Label.Contains("Would process")) && dry.Bottom.StartsWith("SIMULATION"));
 
     // cancellation of a whole run

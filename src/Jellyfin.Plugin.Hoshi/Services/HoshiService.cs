@@ -156,14 +156,14 @@ public sealed class HoshiService
     // ------------------------------------------------------------------ runs
 
     /// <summary>Start a run in the background (the dashboard buttons). Returns false if one is already running.</summary>
-    public (bool Started, string? Error) StartBackground(bool dryRun, bool redo, IReadOnlyList<string>? files = null)
+    public (bool Started, string? Error) StartBackground(bool dryRun, bool redo, IReadOnlyList<string>? files = null, bool force = false)
     {
         if (!_gate.Wait(0)) return (false, "A run is already in progress.");
         var cts = new CancellationTokenSource();
         _cts = cts;
         _ = Task.Run(async () =>
         {
-            try { await ExecuteLockedAsync(dryRun, redo, files is null ? "dashboard" : "dashboard (picked files)", null, cts.Token, files).ConfigureAwait(false); }
+            try { await ExecuteLockedAsync(dryRun, redo, files is null ? "dashboard" : "dashboard (picked files)", null, cts.Token, files, force).ConfigureAwait(false); }
             catch (Exception ex) { _log.LogError(ex, "Hoshi run failed"); }
             finally { _cts = null; cts.Dispose(); _gate.Release(); }
         });
@@ -197,10 +197,14 @@ public sealed class HoshiService
 
     public void Cancel() { try { _cts?.Cancel(); } catch (ObjectDisposedException) { } }
 
-    private async Task ExecuteLockedAsync(bool dryRun, bool redo, string trigger, IProgress<double>? progress, CancellationToken ct, IReadOnlyList<string>? files = null)
+    private async Task ExecuteLockedAsync(bool dryRun, bool redo, string trigger, IProgress<double>? progress, CancellationToken ct, IReadOnlyList<string>? files = null, bool force = false)
     {
         var cfg = Config;
         var options = BuildOptions(cfg, dryRun, redo);
+        // Forced redo of the libraries is remembered until it finishes; picked files are a one-off.
+        var forceFile = Path.Combine(DataDir, "force-redo.txt");
+        bool rememberForce = redo && force && !dryRun && files is null;
+        if (redo && force) options.RebuildBefore = files is null ? ForceRedo.Begin(forceFile, rememberForce) : DateTime.UtcNow;
         var tools = ResolveTools(cfg);
         var roots = files ?? ResolveRoots(cfg);   // picked files replace the library folders for this run only
         _log.LogInformation("Hoshi: hailing frequencies open ({Trigger}, profile {Profile}, {Mode}, {Count} path(s)).",
@@ -218,6 +222,8 @@ public sealed class HoshiService
             _log.LogError("Hoshi: {Message}", ex.Message);
             throw;
         }
+
+        if (rememberForce && !summary.Cancelled && summary.Errors == 0) ForceRedo.Complete(forceFile);
 
         if (summary.ChangedCount > 0 && !dryRun && cfg.RefreshLibraryAfterRun)
         {

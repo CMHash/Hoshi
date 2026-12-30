@@ -11,6 +11,8 @@ public class RunRequest
 {
     public bool DryRun { get; set; }
     public bool Redo { get; set; }
+    /// <summary>With Redo: rebuild up-to-date files too.</summary>
+    public bool Force { get; set; }
     /// <summary>Null: the libraries chosen in the settings. Otherwise only these files, this once.</summary>
     public string[]? Files { get; set; }
 }
@@ -43,7 +45,7 @@ public class HoshiController : ControllerBase
         // A bad list must never fall back to a whole-library run.
         if (request.Files != null && _service.CheckPicked(request.Files) is { } reason)
             return BadRequest(new { Started = false, Error = reason });
-        var (started, error) = _service.StartBackground(request.DryRun, request.Redo, request.Files);
+        var (started, error) = _service.StartBackground(request.DryRun, request.Redo, request.Files, request.Force);
         return started ? Ok(new { Started = true }) : Conflict(new { Started = false, Error = error });
     }
 
