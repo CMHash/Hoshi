@@ -9,14 +9,6 @@
     "imageUrl": "https://raw.githubusercontent.com/CMHash/Hoshi/main/icon.png",
     "versions": [
       {
-        "version": "1.1.4.0",
-        "changelog": "Redo now resumes after a power cut or cancel and only rebuilds out-of-date files. New Force option.",
-        "targetAbi": "12.0.0.0",
-        "sourceUrl": "https://github.com/CMHash/Hoshi/releases/download/v1.1.4.0/Hoshi_1.1.4.0.zip",
-        "checksum": "REPLACE_WITH_MD5_OF_NEW_ZIP",
-        "timestamp": "2026-12-30T05:15:42Z"
-      },
-      {
         "version": "1.1.3.0",
         "changelog": "Fix: cinema and duck tracks could lose sync. Run Redo on files made with them.",
         "targetAbi": "12.0.0.0",
